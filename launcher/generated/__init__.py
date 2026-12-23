@@ -1,1 +1,1 @@
-"""Generated UI modules. Do not edit.""" 
+"""Generated UI modules. Do not edit."""
