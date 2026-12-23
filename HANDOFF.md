@@ -22,6 +22,36 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+UPSTREAM MERGE: GRAPHICS CARD COMPATIBILITY SWEEP (2026-12-23, branch main; user's 30-minute watcher, first fire).
+- Merged upstream/main's 13-commit batch (c656a819..59962a73): GPU card limits tested against 28 real cards (render/card_limits.hpp,
+  tests/rendering/gpu_card_limits_tests.cpp + gpu_cards.tsv, research/GPU_COMPATIBILITY.md), lost-card handling on any brand, AMD/Intel
+  shader compiling, Windows N start, map packs with too many mip levels refused, upload ordering, vk_renderer.cpp +572 lines.
+  Only HANDOFF.md conflicted (resolved newest-first); main.cpp / pause_menu_host.hpp / debug_viewer.cpp auto-merged clean with both
+  sides verified (fork's per-bone RETAIL_HANDS + Custom Skaters beside upstream's card_limits code).
+- Checked: skate3_deck_viewer + skate3_rendering_tests + skate3_gpu_card_limits_tests built clean from the merged tree; ctest
+  rendering_scene / gpu_card_limits / puppet_board / challenge_packs / party_play_setup_units / full_character / no_new_private_reads;
+  launcher tests. Main exe deployed as "merge-gpu-compat-sweep". NOT checked: a full all-targets build; in game; real AMD/Intel/
+  Windows N hardware (upstream's own entry lists their checks).
+- State: merge commit + this entry pushed to origin main.
+GRAPHICS CARD COMPATIBILITY SWEEP: AMD, INTEL, NVIDIA (2026-12-23, branch claude/modest-shamir-575fe2, side session of Core: S3CE; user:
+  "swarm the game for compatibility issues for amd cards intel cards anything to avoid this type of this"). research/GPU_COMPATIBILITY.md:
+  what the game needs, how the brands differ, every finding, the open ones, the testers wanted and a message to paste.
+- Fixed: a full AMD card no longer ends the game (what does not fit goes to the PC's memory); shader compiles without libraries (AMD, Intel)
+  share the threads and memory, keep each finished shader, try a failed set once more, and their bar counts what is done instead of
+  standing at 95 %; the game starts on Windows N; a lost window surface is made again; pipelines kept for another texture layout were
+  destroyed while kept; the Advanced Editor's look pictures were uploaded beside a frame being drawn; prop updates in order; a card is
+  checked before it is picked (`SKATE3_GPU=N`); a damaged map pack is refused; three small shader edges.
+- Logs: every card in the PC, `GPU_LOST` / `GPU_FAULT` for a lost card on any brand, `CRASH code= in <file>` for a crash in any DLL, on disk every second.
+- New: `render/card_limits.hpp` (every size the renderer asks of a card) and ctest `gpu_card_limits` against 28 real cards (`tests/rendering/gpu_cards.tsv`).
+  A size that grows with a map or a setting belongs there.
+- Checked (RTX 3070 only): build/game Release, all targets, clean, no warnings; ctest -E world_query_candidate 269 / 269; two fresh reviews of the
+  changes, their points repaired. Hidden runs with Vulkan validation: University pretending to be an RX 6600, RX 580, Steam Deck (Windows driver) and
+  Arc B580 (Khronos profiles layer, their real limits, no shader libraries), San Vanelona and University (the build before) as an Intel N95: 0
+  messages; synchronization validation in play, Golden Hour, every overhaul setting at its highest with 8x MSAA, the Replay Editor and the Advanced
+  Editor: no hazard; a card pretending to be full after 700 MB; a pretended lost card; a forced crash; travel to another map and back on a per-map
+  texture layout. Pictures old against new, University (overhaul on, off) and DownTown: 0 pixels different but the shader notice's bar.
+- NOT checked: any real AMD or Intel card (none here); the RTX 50 crash (another chat's); by hand. The compile times on AMD and Intel are unknown.
+- State: pushed to main.
 UPSTREAM MERGE: RTX 50 DEVICE-LOST SAFETY NET + NONUNIFORM TEXTURE MARKS (2026-12-23, branch main; user: "yet another commit has hit
   s3ce", then the 30-minute upstream watcher request).
 - Merged upstream/main 9335c0ad (A graphics card lost right after the shader switch: the next start stays on the base set; texture
