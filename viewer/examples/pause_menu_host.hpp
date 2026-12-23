@@ -20,6 +20,7 @@
 #include "ce_mods_icon.hpp"
 #include "ce_challenge_options_icon.hpp"
 #include "ce_pbs_icon.hpp" // ==== PB Leaderboard ==== the PBs row's icon
+#include "ce_tournament_icon.hpp" // ==== tournament ==== the Tournament row's icon
 #include "pb_overlay.hpp"  // ==== PB Leaderboard ==== the overlay
 #include "chat_box.hpp"    // ==== chat box ==== the online chat, CS:GO's way
 #include "menu_mouse.hpp"  // ==== mouse ==== the game's own menus by the mouse
@@ -77,6 +78,7 @@
 #include "skate3/assets/object_dropper.hpp"
 #include "skate3/replay/editor_host.hpp" // ==== replay ==== the Replay Editor (replay/: take, capture, editor)
 #include "skate3/replay/controller_cam.hpp" // ==== controller cam ==== the controller over the replay
+#include "skate3/io/plain_name.hpp"
 #include "skate3/replay/studio/reel.hpp" // ==== skate.Reel ==== My Replays: the demos and saved replays
 #include "skate3/camera_sweep.hpp"
 #include "../src/startup_fe_sound.hpp"
@@ -524,6 +526,7 @@ public:
         {"source/screens/hud2/hudobjective2",""},{"source/screens/hud2/huddistance",""},{"source/screens/hud2/leaderboardhud",""},
         {"source/screens/hud2/hudabd",""},{"source/screens/hud2/hudthrowmes",""},{"source/screens/hud2/dpo",""},
         {"source/screens/hud2/homscoring",""},{"source/screens/hud2/hudonlinevoting",""},{"source/screens/hud2/hud_online_eventlog2",""},
+        {"source/screens/hud2/hud_freeskateactivity_overlay",""}, // ==== challenge proposals ==== the proposal bar (built from Skate 3's movie only, build_hud_screens)
         {"source/screens/hud2/hudcountdown",""},{"source/screens/hud2/hudtimer","source/screens/hudComponents/timerhud"},{"source/screens/challenge/spotfound",""},
         {"source/screens/challenge/killedit",""},{"source/screens/challenge/ownthespot",""},
     };
@@ -638,6 +641,13 @@ public:
         retire(hud_voting_);hud_screen("source/screens/hud2/hudonlinevoting","HUD OnlineVoting",[&](const Movie& m){ // ==== online ==== the vote on a run
             hud_voting_=std::make_unique<assets::HudVotingScreen>(m);hud_voting_->textures=images;});
         retire(hud_eventlog_);hud_screen("source/screens/hud2/hud_online_eventlog2","HUD OnlineEventLog",[&](const Movie& m){hud_eventlog_=std::make_unique<assets::HudEventLogScreen>(m);});
+        // ==== challenge proposals ==== the proposal bar, from Skate 3's own movie whatever the HUD Style: the proposal is TU3's, and
+        // another game's movie of that name is driven by other states
+        retire(hud_proposal_);
+        if(const auto own=skate3_hud_movies_.find(std::string_view("source/screens/hud2/hud_freeskateactivity_overlay"));own!=skate3_hud_movies_.end()&&own->second){
+            try{hud_proposal_=std::make_unique<assets::HudProposalScreen>(own->second);hud_proposal_->textures=images;}
+            catch(const std::exception& e){std::cout<<"HUD Proposal unavailable: "<<e.what()<<'\n';}
+        }else std::cout<<"HUD Proposal source movie missing\n";
         retire(hud_countdown_);hud_screen("source/screens/hud2/hudcountdown","HUD Countdown",[&](const Movie& m){hud_countdown_=std::make_unique<assets::HudCountdownScreen>(m);});
         retire(hud_spotfound_);hud_screen("source/screens/challenge/spotfound","HUD SpotFound",[&](const Movie& m){hud_spotfound_=std::make_unique<assets::HudSpotFoundScreen>(m);});
         retire(contest_dpo_);hud_screen("source/screens/hud2/dpo","HUD dpo movie",[&](const Movie& m){ // ==== career story ====
@@ -952,6 +962,29 @@ public:
         return std::nullopt;}
     assets::HudVotingScreen* hud_voting_screen()const{return hud_voting_.get();} // ==== online ==== the vote on a run (hud2/hudonlinevoting)
     assets::HudEventLogScreen* hud_eventlog_screen()const{return hud_eventlog_.get();} // ==== online ==== the event log, top left: joins, leaves, chat (hud2/hud_online_eventlog2)
+    // ==== challenge proposals ==== (tools/deck_viewer/online_play.hpp; research/ONLINE.md "Challenge proposals") The proposal open in
+    // the online game, as TU3 shows one: its bar at the top left while no menu is up (assets/hud_skate.hpp HudProposalScreen), and
+    // for a player who may still vote the sign-up poster D-pad up opens over the running game (FE state 41: the career poster's
+    // movie in its online state, assets/mission_entry.hpp View::online_signup). The game sets the proposal every frame
+    // (nullopt: none), opens the poster on D-pad up and closes it on the player's choice; it closes by itself when the
+    // proposal ends, when the player may no longer vote, and under a menu.
+    struct OnlineProposal{
+        std::string bar;               // the bar's line: an ID_ key or "#" and literal text
+        std::string title,description; // the poster's header and text: ID_ keys or the text itself
+        std::string proposer;          // the poster's "Proposed by:"
+        int seconds=0;                 // the whole seconds left to vote
+        bool can_sign_up=false;        // another player's proposal this game has not voted on: the prompt and the poster
+    };
+    void set_online_proposal(std::optional<OnlineProposal> proposal){
+        online_proposal_=std::move(proposal);
+        if(!online_proposal_||!online_proposal_->can_sign_up)online_signup_open_=false;}
+    bool online_proposal_bar()const{return online_proposal_bar_;} // the proposal was on show in the last frame: no menu over the game, the HUD on (its bar's prompt is what D-pad up answers)
+    bool online_signup_available()const{return proposal_poster_!=nullptr;} // (no poster movie: the game asks in a popup)
+    bool open_online_signup(){
+        if(!proposal_poster_||!online_proposal_||!online_proposal_->can_sign_up||pause_fe->active())return false;
+        online_signup_open_=true;return true;}
+    void close_online_signup(){online_signup_open_=false;}
+    bool online_signup_open()const{return online_signup_open_;}
     assets::LeaderboardHudScreen* contest_leaderboard_screen()const{return contest_leaderboard_.get();} // ==== career story ==== hud2/leaderboardhud
     assets::DpoHudScreen* contest_dpo_screen()const{return contest_dpo_.get();}                         // ==== career story ==== hud2/dpo
     // A pad input for the open end screen; the resolved choice once it is made (the screen then closes).
@@ -1062,11 +1095,14 @@ public:
     // popup's choice (the park editor's store flow: 0xC0 YES -> 0x26 -> 0x83 / 0x2A, remaining.md 1.6) holds open_object_dropper back
     // until it closes. wait: B cancels a cancellable popup (cancelled() after it closes); elapsed() runs once after after_ms of frames
     // while it is the shown screen (the owner's update closing it, e.g. 826EEF80 replacing 0x26 by the sign-in's error popup).
+    // ==== challenge proposals ==== over_map: with the Challenge Map up the popup opens over it (PauseFrontEnd::push_map_popup): the
+    // map stays drawn under it and is the current state again after the choice, as TU3's popup list leaves the Online Challenge
+    // Map under its popups 0x67 / 0xB0 (82643960). Without the map up it opens as any other.
     bool has_park_popup()const{return park_popup_!=nullptr;} // ==== world spawner ==== (without it show_park_popup answers the default at once)
     void show_park_popup(std::string description,std::vector<std::string> options,int default_option,std::function<void(int)> chosen,
-                         std::string title="ID_COMMON_WARNING_TITLE",assets::PopupWait wait={}){
+                         std::string title="ID_COMMON_WARNING_TITLE",assets::PopupWait wait={},bool over_map=false){
         ++park_popups_queued_;
-        deferred_.push_back([this,description=std::move(description),options=std::move(options),default_option,chosen=std::move(chosen),title=std::move(title),wait=std::move(wait)]{
+        deferred_.push_back([this,description=std::move(description),options=std::move(options),default_option,chosen=std::move(chosen),title=std::move(title),wait=std::move(wait),over_map]{
             --park_popups_queued_;
             if(!park_popup_){if(chosen)chosen(default_option);return;}
             park_popup_->title_id=title;park_popup_->description_id=description;park_popup_->options=options;park_popup_->default_option=default_option;
@@ -1080,6 +1116,7 @@ public:
             // it replaces the screen as before. ==== Party Play ==== over the crossbar (a "#Party Play" row's confirmation) it is TU3's
             // popup over the crossbar state: the crossbar stays drawn under it and is current again after the choice.
             if(pause_fe->in_crossbar()&&pause_fe->push_crossbar_popup("ParkPopup")){}
+            else if(over_map&&pause_fe->push_map_popup("ParkPopup")){} // ==== challenge proposals ==== (false unless the map is the current state)
             else if(!((park_editor_on_top()||park_editor_under_overlay())&&pause_fe->push_overlay("ParkPopup")))pause_fe->open_screen("ParkPopup");
             std::cout<<"PARK_POPUP "<<description<<(wait.cancelable?" (B cancels)":"")<<'\n';
         });
@@ -2219,7 +2256,7 @@ public:
     std::function<std::string(const std::filesystem::path& file,bool demo,bool confirmed)> reel_open;
     void open_reel_item(const std::filesystem::path& file,bool demo,bool confirmed){
         const auto answer=reel_open?reel_open(file,demo,confirmed):std::string("!The Replay Editor is not available here");
-        std::cout<<"SKATE_REEL open "<<(demo?"demo ":"replay ")<<file.string()<<(answer.empty()?std::string(): ": "+answer)<<'\n';
+        std::cout<<"SKATE_REEL open "<<(demo?"demo ":"replay ")<<skate3::io::name_text(file)<<(answer.empty()?std::string(): ": "+answer)<<'\n';
         if(answer.empty()){if(pause_fe->active())pause_fe->toggle();return;} // the pause stack leaves (Start's way); the editor opens alone
         const bool ask=answer.front()=='?';
         const auto text="#"+answer.substr(ask||answer.front()=='!'?1:0);
@@ -2534,7 +2571,7 @@ public:
     // Map, Start Challenge, Player List, Quit Session ...); out of it, the mode it had before. Changed only while the pause
     // stack is closed. `mode` empty: not in an online game.
     std::string take_online_action(){if(!online_host_action_.empty())return std::exchange(online_host_action_,{});return pause_fe->take_online_action();}
-    std::string online_host_action_; // Host Actions' sub-option ("HostPrivacy", "HostCustomPhysics", "CopyLobbyCode")
+    std::string online_host_action_; // Host Actions' sub-option ("HostPrivacy", "HostProposals", "HostCustomPhysics", "CopyLobbyCode", "HostTournament")
     // ==== EA Nation sign-in ==== whether the Online Challenge Map row may open its screen now (PauseFrontEnd::online_map_ready)
     void set_online_map_ready(std::function<bool()> ready){pause_fe->online_map_ready=std::move(ready);}
     // The Challenge Map screen is about to open (true: by the Online Challenge Map row): the host fills its listings.
@@ -2546,11 +2583,16 @@ public:
         crossbar_model->facts.online_replay_editor=on;
         if(!crossbar_model->mode().variants.empty()){const std::string mode=crossbar_model->mode().key;crossbar_model->set_mode(mode);} // the rows changed
     }
-    // ==== replay editor online ==== a round is loading: the editor leaves as its quit popup's Yes does (the pause stack closes,
-    // the recording is cleared) and the game goes on into the round. False: it was not open.
+    // ==== replay editor online ==== a round is loading: the editor leaves as its quit popup's Yes does (what was open over it and
+    // the pause stack close, a demo in it gives the game's recording back) and the game goes on into the round. False: it was not open.
     bool close_replay_editor(){
         if(!replay_active())return false;
+        if(replay_naming()){replay_name_entry_->cancel();replay_name_entry_->close();}
+        if(replay_editor_.popup&&replay_editor_.popup->is_open())replay_editor_.popup->close();
+        if(replay_editor_.help&&replay_editor_.help->is_open())replay_editor_.help->close();
         pause_fe->toggle();
+        replay_editor_.recorder.restore();
+        replay_editor_.model.seconds=replay_editor_.recorder.seconds();
         std::cout<<"REPLAY_EDITOR closed by the game (an online round is loading)\n";
         return true;
     }
@@ -2581,6 +2623,28 @@ public:
         crossbar_model->facts.online_code=code;crossbar_model->facts.online_code_copied=false; // the menu is down: "- Copied" goes
         if(crossbar_model->facts.online_options==options&&crossbar_model->facts.online_end==end)return;
         crossbar_model->facts.online_options=options;crossbar_model->facts.online_end=end;
+        if(!crossbar_model->mode().variants.empty()){const std::string mode=crossbar_model->mode().key;crossbar_model->set_mode(mode);} // the rows changed
+    }
+    // ==== challenge proposals ==== Host Actions' Allow / Disable Challenge Proposals line (CrossbarFacts::online_proposals): 0 none
+    // (not the host, or the session's server has no proposals), 1 the host allows them now, 2 the host does not
+    void set_online_proposals_row(int state){
+        if(pause_fe->active()&&!pause_fe->closed())return;
+        crossbar_model->facts.online_proposals=state;
+    }
+    // ==== online 0.3.7 ==== Enter Challenge, the Multiplayer column's first row: this player left the Spot Battle that still plays
+    // (Session::enter_challenge_offered). Set while the menu is down, as the other online rows.
+    void set_online_enter_row(bool enter){
+        if(pause_fe->active()&&!pause_fe->closed())return;
+        if(crossbar_model->facts.online_enter==enter)return;
+        crossbar_model->facts.online_enter=enter;
+        if(!crossbar_model->mode().variants.empty()){const std::string mode=crossbar_model->mode().key;crossbar_model->set_mode(mode);} // the rows changed
+    }
+    // ==== tournament ==== Host Actions' Start a Tournament (offered) and the Tournament row (the game is one)
+    void set_tournament_rows(bool offered,bool on){
+        if(pause_fe->active()&&!pause_fe->closed())return;
+        crossbar_model->facts.tournament_offered=offered;
+        if(crossbar_model->facts.tournament==on)return;
+        crossbar_model->facts.tournament=on;
         if(!crossbar_model->mode().variants.empty()){const std::string mode=crossbar_model->mode().key;crossbar_model->set_mode(mode);} // the rows changed
     }
     // ==== Better Party Play ==== an Infinite Rounds Spot Battle in play: "#Party Play"'s End Challenge row (set while the menu is down)
@@ -2651,9 +2715,9 @@ public:
         if(it==all.end()||it->second.size()<3||!it->second.starts_with("b:"))return fallback;
         return it->second[2]!='0';}
     // ==== Better Party Play ==== the mod page's Names (its "name1".."name4" text values, "s:<name>"): "" where none is set.
-    static std::array<std::string,4> party_names(){
+    static std::array<std::string,4> party_names(const char* key="name"){ // ("skater": the setup page's skaters, their recipes)
         const auto all=read_party_storage();std::array<std::string,4> out;
-        for(std::size_t i=0;i<out.size();++i)if(const auto it=all.find("name"+std::to_string(i+1));it!=all.end()&&it->second.starts_with("s:"))out[i]=it->second.substr(2);
+        for(std::size_t i=0;i<out.size();++i)if(const auto it=all.find(key+std::to_string(i+1));it!=all.end()&&it->second.starts_with("s:"))out[i]=it->second.substr(2);
         return out;}
     // One key of the mod's storage, as the mod writes it ("n:<number>", "b:0|1", "s:<text>"); "" removes the key.
     static void party_store(const std::string& key,const std::string& value){
@@ -2732,6 +2796,7 @@ public:
     // pad is its (frame(): up / down on the D-pad and the left stick, A, B, Y; Start closes it) and main.cpp keeps the pad from the skater.
     bool pb_is_open()const{return pb_.is_open();}
     PbOverlay& pb_overlay(){return pb_;}
+    void play_cue(const char* cue){native_sounds_.emplace_back(cue);} // ==== tournament ==== its screen's sounds
     void pb_open(std::string key={}){if(pause_fe->active())pause_fe->toggle();pb_.open(std::move(key));}
     void pb_open_sessions(){if(pause_fe->active())pause_fe->toggle();pb_.open_sessions();}
     void pb_close(){pb_.close();}
@@ -2866,7 +2931,7 @@ public:
             if(park_edit_.fe_mode==2)for(const auto d:directions)pause_fe->input(d); // the catalogue lists (the sticks drive the cursor elsewhere)
             previous_buttons=buttons;
         } else
-        if (pressed(XINPUT_GAMEPAD_START)&&!editor_overlay&&!pause_fe->crossbar_popup_open()&&entry_model.view!=assets::MissionEntryModel::View::confirmation&&!cas_open()&&!replay_active()){
+        if (pressed(XINPUT_GAMEPAD_START)&&!editor_overlay&&!pause_fe->crossbar_popup_open()&&entry_model.view!=assets::MissionEntryModel::View::confirmation&&!online_signup_open_&&!cas_open()&&!replay_active()){ // (==== challenge proposals ==== nor under the online sign-up poster: FE state 41 has the pad)
             if(!pause_fe->active())queue_fe_sound(0x69374FA0u); // TU3 FE pre-handler 825EB998: fe pause_menu, then the Start hub (state 56)
             pause_fe->toggle();} // the replay editor reads Start itself (help) // Edit Skater: Start is not a pause // the park editor's quick menu / popups: Start is ignored (825CFEE8, the popup list)
         if(!replay_active())replay_editor_.closed();
@@ -2997,12 +3062,29 @@ public:
         if(hud_homscoring_&&!hud_off&&!loading_outro){hud_homscoring_->update(dt);hud_homscoring_->render(pause_vertices,pause_batches);} // ==== Party Play ==== HoM score (plays its outro)
         if(hud_throwmes_&&!hud_off&&!loading_outro){hud_throwmes_->update(dt);hud_throwmes_->render(pause_vertices,pause_batches);} // ==== Party Play ==== letters (the movie hides itself)
         if(hud_voting_&&!hud_off&&!editor_hud&&!loading_outro){hud_voting_->update(dt);hud_voting_->render(pause_vertices,pause_batches);} // ==== online ==== the vote on a run
-        if(hud_eventlog_){hud_eventlog_->update(dt);if(hud_eventlog_->lines()&&!hud_off&&!editor_hud&&!loading_outro)hud_eventlog_->render(pause_vertices,pause_batches);} // ==== online ==== the event log (its lines time out under a pause too)
+        // ==== challenge proposals ==== the proposal bar (HUD group "onlinefreeskateactivityoverlay"). TU3 shows it while the top FE
+        // state has no screen (82669B00) and, as it comes up, hides the group "onlinehuds": the event log and the tutorial box
+        // (82669B30); the chat's lines, which stand where the event log stood, go with them. Under the sign-up poster (FE state
+        // 41, a state with a screen) it is hidden as under a menu.
+        // proposal_up: the proposal is on show, which is when D-pad up answers it (online_proposal_bar); the bar itself needs its movie.
+        const bool proposal_up=online_proposal_&&!hud_off&&!editor_hud&&!loading_outro&&!online_signup_open_;
+        const bool proposal_bar=hud_proposal_&&proposal_up;
+        if(hud_proposal_){
+            if(proposal_bar){
+                hud_proposal_->set_seconds(online_proposal_->seconds);
+                if(!hud_proposal_->showing())hud_proposal_->show(online_proposal_->bar,online_proposal_->can_sign_up);
+                else hud_proposal_->set_sign_up(online_proposal_->can_sign_up);
+            }else if(hud_proposal_->showing())hud_proposal_->hide();
+            hud_proposal_->update(dt);
+            if(!hud_off&&!editor_hud&&!loading_outro&&!online_signup_open_)hud_proposal_->render(pause_vertices,pause_batches); // (a bar that left: its prompt's outro)
+        }
+        online_proposal_bar_=proposal_up;
+        if(hud_eventlog_){hud_eventlog_->update(dt);if(hud_eventlog_->lines()&&!hud_off&&!editor_hud&&!loading_outro&&!proposal_bar)hud_eventlog_->render(pause_vertices,pause_batches);} // ==== online ==== the event log (its lines time out under a pause too)
         if(hud_countdown_){if(!hud_off&&!loading_outro){hud_countdown_->update(dt);hud_countdown_->render(pause_vertices,pause_batches);} // ==== Party Play ==== 3-2-1-GO
             for(const auto& cue:std::exchange(hud_countdown_->sounds,{}))dispatch_sound(cue);}
         if(hud_spotfound_){if((!pause_fe->active()||editor_hud)&&!(demo_playing_&&!replay_hud_)&&!loading_outro){hud_spotfound_->update(dt);hud_spotfound_->render(pause_vertices,pause_batches);} // ==== Party Play ==== spot intro banner
             for(const auto& cue:std::exchange(hud_spotfound_->sounds,{}))dispatch_sound(cue);}
-        if(hud_tutorial_&&!hud_off&&!editor_hud&&!loading_outro){hud_tutorial_->update(dt);hud_tutorial_->render(pause_vertices,pause_batches);} // ==== career chain ==== tutorial callout
+        if(hud_tutorial_&&!hud_off&&!editor_hud&&!loading_outro&&!proposal_bar){hud_tutorial_->update(dt);hud_tutorial_->render(pause_vertices,pause_batches);} // ==== career chain ==== tutorial callout
         if(!hud_off&&!editor_hud&&!loading_outro)for(const auto& a:chase_arrows_){ // ==== peds ==== ChaseArrowMan: RenderOnScreenArrow 825E31F8 / RenderOffScreenArrow 825E2DF0
             // the quad hangs below its anchor, its corners turned by pi (RotatePoint): the picture upside down (uv turned over)
             const float hw=a.size*.5f,h=a.size,c=std::cos(a.angle),s=std::sin(a.angle);
@@ -3050,7 +3132,7 @@ public:
         if(const auto* chat_font=fe_font("Futura Std Medium");chat_font&&!loading_outro){
             const auto chat_first=pause_vertices.size();
             CeListKit chat_kit(pause_vertices,pause_batches,*chat_font,ui_width());
-            chat_.render(chat_kit,!hud_off&&!editor_hud);
+            chat_.render(chat_kit,!hud_off&&!editor_hud&&!proposal_bar); // ==== challenge proposals ==== (the open box stays; its lines wait for the bar)
             assets::place_hud_vertices(assets::HudElement::event_log,pause_vertices,chat_first);}
         if(demo_name_entry_&&demo_name_entry_->is_open()){ // ==== demo names ==== Rename Demo, drawn as the chat's prompt
             if(pause_fe->active())close_demo_name();
@@ -3071,6 +3153,17 @@ public:
         // (the sign-up prompt stays under the reward screens: not drawn while one is open)
         if(entry_screen){entry_screen->update(dt);if(!pause_fe->active()&&!reward_summary_active()&&!milestone_unlock_active()&&
             !teammate_unlock_active()&&assets::lamp_editor_panel().title.empty())entry_screen->render(pause_vertices,pause_batches);}
+        // ==== challenge proposals ==== the proposed challenge's sign-up poster (FE state 41) over the running game. It closes when
+        // the proposal ends (TU3 826EA258 pops the state), when the player may no longer vote, and under a menu or popup.
+        if(proposal_poster_){
+            if(online_signup_open_&&(!online_proposal_||!online_proposal_->can_sign_up||pause_fe->active()))online_signup_open_=false;
+            proposal_model_.view=online_signup_open_?assets::MissionEntryModel::View::online_signup:assets::MissionEntryModel::View::hidden;
+            if(online_proposal_){
+                proposal_model_.title=online_proposal_->title;proposal_model_.description=online_proposal_->description;
+                proposal_model_.online_gamertag=online_proposal_->proposer;proposal_model_.online_seconds=online_proposal_->seconds;}
+            proposal_poster_->update(dt);
+            if(!pause_fe->active()&&!loading_outro)proposal_poster_->render(pause_vertices,pause_batches); // (its outro too)
+        }
         if(cutscene_){pause_vertices.clear();pause_batches.clear();} // ==== cutscenes ==== nothing of the HUD above
         // ==== career story ==== the photo scene's snapshot (FrontEndState_NIS's PhotoTreatment screen: part of the scene, over it)
         if(photo_treatment_&&!loading_outro){photo_treatment_->update(dt);photo_treatment_->render(pause_vertices,pause_batches);}
@@ -3210,8 +3303,9 @@ public:
         // ==== shader notice ==== (user 2026-12-17: "if it was just shader compilation thats fine but you need to report that to the
         // user maybe add a loading bar when shaders are compiling") while a simpler picture is up because a shader set is still
         // compiling (a first boot after an update, a first visit to a place or a setting: flat hair and skin, plain decals), the
-        // words and a bar under the FPS counter's place, moved with it; gone when the set is in. Not in a rendered video.
-        if (const float compiling = viewer.shader_compile_progress(); compiling >= 0.f && !loading_outro && !boot_black_ && !movie_overlay_ && !rendering_video) {
+        // words and a bar under the FPS counter's place, moved with it; gone when the set is in. Not in a rendered video, nor with
+        // Mods > Other > Shader Compile Notice off (user 2026-12-22: "make it so the user can toggle off the compile shader thing").
+        if (const float compiling = viewer.shader_compile_progress(); compiling >= 0.f && shader_notice() && !loading_outro && !boot_black_ && !movie_overlay_ && !rendering_video) {
             const auto first = pause_vertices.size();
             float y = options_ && options_->fps_counter() ? 54.f : 18.f;
             if (!tas_readout_.empty()) y = std::max(y, tas_readout_top_) + 22.f * static_cast<float>(tas_readout_.size());
@@ -3271,7 +3365,7 @@ public:
         if(compact_loading_)loading_screen->render_black_transition(pause_vertices,pause_batches);else loading_screen->render(pause_vertices,pause_batches);
         render_save_indicator();save_icon_shot_frame(viewer);
         // ==== shader notice ==== a load that waits for shaders says so, as in play (minutes on an AMD or Intel card after an update)
-        if(const float compiling=viewer.shader_compile_progress();compiling>=0.f){
+        if(const float compiling=viewer.shader_compile_progress();compiling>=0.f&&shader_notice()){
             draw_hud_label("Compiling shaders",22.f,18.f,20.f,true);
             draw_hud_bar(22.f,45.f,178.f,5.f,compiling);
         }
@@ -3674,6 +3768,15 @@ private:
             entry_screen=std::make_unique<assets::MissionEntryScreen>(overlay,poster,entry_model,[this](std::string_view name)->const assets::AptTextureBinding*{const auto i=fe_images.find(name);return i==fe_images.end()?nullptr:&i->second;});
             if(crossbar_tables)entry_screen->set_apt_keys(crossbar_tables->apt_keys); // the chooser menu compares UpdateInput with AptUp / AptDown / AptNext
         }
+        // ==== challenge proposals ==== the online sign-up poster: the career sign-up's movies on players and a model of their own,
+        // so that poster and its prompt keep theirs (this one's action overlay is never shown). Built whether or not this run has
+        // the career's sign-ups (a Party Play run has none).
+        if(const auto proposal_overlay=load_movie("source/screens/hud2/actionoverlay2"),proposal_movie=load_movie("source/screens/challenge/challenge_signup");proposal_overlay&&proposal_movie){
+            try{
+                proposal_poster_=std::make_unique<assets::MissionEntryScreen>(proposal_overlay,proposal_movie,proposal_model_,[this](std::string_view name)->const assets::AptTextureBinding*{const auto i=fe_images.find(name);return i==fe_images.end()?nullptr:&i->second;});
+                if(crossbar_tables)proposal_poster_->set_apt_keys(crossbar_tables->apt_keys);
+            }catch(const std::exception& e){proposal_poster_.reset();std::cout<<"ONLINE sign-up poster unavailable: "<<e.what()<<'\n';}
+        }
         if(const auto movie=load_movie("source/screens/main/chyron"))try{chyron=std::make_unique<assets::ChyronScreen>(movie);}catch(const std::exception& e){std::cout<<"CHYRON unavailable: "<<e.what()<<"\n";}
         if(chyron){ // ==== Media Controls mod ==== the album cover's slot (transparent until the host fills it)
             album_art_slot_=static_cast<std::uint32_t>(pause_textures.size());
@@ -4032,8 +4135,8 @@ private:
                         std::wstring from=file.wstring();from.push_back(L'\0');
                         SHFILEOPSTRUCTW op{};op.wFunc=FO_DELETE;op.pFrom=from.c_str();op.fFlags=FOF_ALLOWUNDO|FOF_NOCONFIRMATION|FOF_SILENT|FOF_NOERRORUI;
                         const int failed=SHFileOperationW(&op);
-                        std::cout<<"SKATE_REEL deleted "<<file.string()<<(failed||op.fAnyOperationsAborted?" (failed, code "+std::to_string(failed)+")":std::string(" (to the Recycle Bin)"))<<'\n';
-                        if(failed||op.fAnyOperationsAborted)show_park_popup("#"+file.filename().string()+" could not be deleted.",{"ID_COMMON_OK"},0,nullptr,"ID_CROSSBAR_SKATEREEL_MY_REPLAYS");
+                        std::cout<<"SKATE_REEL deleted "<<skate3::io::name_text(file)<<(failed||op.fAnyOperationsAborted?" (failed, code "+std::to_string(failed)+")":std::string(" (to the Recycle Bin)"))<<'\n';
+                        if(failed||op.fAnyOperationsAborted)show_park_popup("#"+skate3::io::name_text(file.filename())+" could not be deleted.",{"ID_COMMON_OK"},0,nullptr,"ID_CROSSBAR_SKATEREEL_MY_REPLAYS");
                         else if(my_parks_&&my_parks_->is_open())my_parks_->refresh();
                     });
                 };
@@ -4128,7 +4231,10 @@ private:
             party_setup_->text_popup=party_entry_.get();
             party_setup_->party_plus=party_better_;
             // ==== Better Party Play ==== the mod's storage, the keys its page always used (the page and the mod page share them)
-            party_setup_->load_saved=[]{assets::PartyPlaySetupScreen::Saved out;out.difficulty=party_saved("difficulty",0);out.cutscenes=party_cutscenes_on();out.countdown=party_flag("countdown",false);out.press_a=party_flag("press_a",true);out.names=party_names();return out;};
+            party_setup_->load_saved=[]{assets::PartyPlaySetupScreen::Saved out;out.difficulty=party_saved("difficulty",0);out.cutscenes=party_cutscenes_on();out.countdown=party_flag("countdown",false);out.press_a=party_flag("press_a",true);out.names=party_names();
+                out.players=party_saved("players",0);out.skaters=party_names("skater");out.endless=party_flag("endless",false);
+                for(const auto& [k,v]:read_party_storage())if(k.starts_with("round:"))out.rounds[k.substr(6)]=party_saved(k,0);
+                return out;};
             party_setup_->save_number=[](const std::string& key,int value){party_store(key,"n:"+std::to_string(value));};
             party_setup_->save_flag=[](const std::string& key,bool on){party_store(key,on?"b:1":"b:0");};
             party_setup_->save_text=[](const std::string& key,const std::string& text){party_store(key,text.empty()?std::string():"s:"+text);};
@@ -4315,6 +4421,7 @@ private:
         }
         crossbar->challenge_options_icon={add_texture(ce_challenge_options_icon::make_texture()),ce_challenge_options_icon::size,ce_challenge_options_icon::size};
         crossbar->pbs_icon={add_texture(ce_pbs_icon::make_texture()),ce_pbs_icon::size,ce_pbs_icon::size}; // ==== PB Leaderboard ====
+        crossbar->tournament_icon={add_texture(ce_tournament_icon::make_texture()),ce_tournament_icon::size,ce_tournament_icon::size}; // ==== tournament ====
         pb_.links.sound=[this](const char* cue){native_sounds_.emplace_back(cue);};
         {char* e=nullptr;std::size_t n=0;pb_.trace=_dupenv_s(&e,&n,"SKATE3_PB_TRACE")==0&&e&&*e=='1';std::free(e);}
         if(auto card=assets::decode_image_memory(assets::other_panel_file("other_panel.png"))){ // ==== Game Settings > Mods > Other ==== the user's card art
@@ -4432,9 +4539,12 @@ private:
         }
         pause_fe->sub_option_selected=[this](const assets::CrossbarItem& item,int sub){
             if(item.sub_option_kind==2&&!crossbar_model->mode().variants.empty()){ // ==== online ==== Host Actions: Make Session Private / Public
-                const bool physics_line=crossbar_model->facts.online_custom_physics>=0; // ==== custom physics ==== (a server with the option)
-                if(physics_line&&sub==1){online_host_action_="HostCustomPhysics";std::cout<<"ONLINE_HUB sub-option 1 Host Actions: custom physics\n";return true;} // (main.cpp)
-                if(sub==(physics_line?2:1)){ // ==== lobby codes ==== (user 2026-12-15) A copies the lobby code (main.cpp); the menu stays up, the line reads "- Copied"
+                if(sub==crossbar_model->facts.online_tournament_row()){online_host_action_="HostTournament";return true;} // ==== tournament ==== (main.cpp)
+                if(sub==crossbar_model->facts.online_proposals_row()){ // ==== challenge proposals ==== Allow / Disable Challenge Proposals (main.cpp): the menu closes, as on the privacy line
+                    online_host_action_="HostProposals";std::cout<<"ONLINE_HUB sub-option "<<sub<<" Host Actions: challenge proposals\n";return true;}
+                if(sub==crossbar_model->facts.online_physics_row()){ // ==== custom physics ==== (a server with the option; main.cpp)
+                    online_host_action_="HostCustomPhysics";std::cout<<"ONLINE_HUB sub-option "<<sub<<" Host Actions: custom physics\n";return true;}
+                if(sub==crossbar_model->facts.online_code_row()){ // ==== lobby codes ==== (user 2026-12-15) A copies the lobby code (main.cpp); the menu stays up, the line reads "- Copied"
                     online_host_action_="CopyLobbyCode";crossbar_model->facts.online_code_copied=true;
                     if(crossbar&&crossbar->is_open())crossbar->refresh_row_labels();
                     return false;}
@@ -4832,6 +4942,7 @@ private:
     // mode (the launcher's Settings > Developer passes --developer-mode): a Ctrl+C keycap and "Copy item code" at the top left (under the
     // FPS counter when it shows); for a few seconds after a copy, the code copied and the item's name.
 public:
+    static bool& shader_notice(){static bool on=true;return on;} // ==== shader notice ==== Mods > Other, config.ini shader_notice
     static bool& developer_mode(){static bool on=true;return on;} // (user 2026-12-20: always on, no setting; --developer-mode is a no-op now)
     // Ctrl+C over an item list: the highlighted item's code into `clipboard` (main.cpp, the system clipboard). True when it copied.
     bool copy_cas_item_code(const std::function<void(const std::string&)>& clipboard){
@@ -5641,6 +5752,8 @@ private:
     std::string pb_session_;
     bool pb_available_ = false;
     std::optional<std::string> pb_map_request_;
+public:
+    const std::optional<assets::AptTextureBinding>& ui_grain()const{return mod_grain_;} // ==== tournament ==== the UI kit's grain for a host screen
     // A game button's picture for the overlay's hints (button_A.Texture ...: the PlayStation set while one is shown), cut to its drawn
     // pixels as the Mods list's (lamp_glyph_bounds_)
     std::optional<std::pair<assets::AptTextureBinding, std::array<float, 4>>> button_picture(std::string_view letter) {
@@ -5662,6 +5775,7 @@ private:
             }
         return std::make_pair(asset, cached->second);
     }
+private:
     void render_pb_overlay() {
         if (!pb_.is_open()) return;
         const auto* font = fe_font("Futura Std Medium"); // (==== Custom Font ==== the player's first)
@@ -6531,6 +6645,13 @@ private:
     bool replay_hud_=true,demo_playing_=false;                   // ==== demo files v2 ==== the Replay Editor's HUD row; a demo's rows play
     std::map<std::string,std::string,std::less<>> trick_gestures_; // ==== Party Play ==== trick_gesture's cache
     std::unique_ptr<assets::HudVotingScreen> hud_voting_; // ==== online ==== hud2/hudonlinevoting
+    // ==== challenge proposals ==== the proposal bar (hud2/hud_freeskateactivity_overlay), the proposal the game set, whether the
+    // bar was drawn this frame, and the sign-up poster: its model, its screen, and whether it is up
+    std::unique_ptr<assets::HudProposalScreen> hud_proposal_;
+    std::optional<OnlineProposal> online_proposal_;
+    bool online_proposal_bar_=false,online_signup_open_=false;
+    assets::MissionEntryModel proposal_model_;
+    std::unique_ptr<assets::MissionEntryScreen> proposal_poster_;
     std::unique_ptr<assets::HudEventLogScreen> hud_eventlog_; // ==== online ==== hud2/hud_online_eventlog2
     std::unique_ptr<assets::LeaderboardHudScreen> contest_leaderboard_; // ==== career story ====
     std::unique_ptr<assets::DpoHudScreen> contest_dpo_; // ==== career story ====

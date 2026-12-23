@@ -834,8 +834,8 @@ void test_skate1_decal_pull() {
 
 // Skate 2's glow cards (glare / godray) are added ONE / ONE in their own draw after the sorted blend list: sort_blend_triangles puts
 // them last and reports where they start; the rest keep their far-to-near order.
-// sort_blend_triangles orders by one key a triangle and a radix sort: the same list as the comparison sort it replaced (the glow
-// cards last, the depth writers first within each, far to near, equal depths in the list's order).
+// sort_blend_triangles orders by one key a triangle and a radix sort: the same list as a comparison sort (BlendParts' order, far to near
+// within each part, equal depths in the list's order).
 void test_blend_sort_matches_comparison() {
     std::array<float, 16> vp{};
     vp[3] = 0.3f; vp[7] = -0.2f; vp[11] = 0.9f; vp[15] = 1.5f;
@@ -848,28 +848,31 @@ void test_blend_sort_matches_comparison() {
         if (i % 97 == 0) t.centre = {0.f, 0.f, -1.5f / 0.9f};
         t.additive = next() % 7 == 0;
         t.depth_write = next() % 3 == 0;
+        t.pulled = next() % 11 == 0;
+        t.reach = static_cast<float>(next() % 5);
         tris.push_back(t);
     }
     std::vector<std::size_t> order(tris.size());
     for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
     const auto depth = [&](std::size_t i) { const Vec3 p = tris[i].centre; return vp[3] * p.x + vp[7] * p.y + vp[11] * p.z + vp[15]; };
-    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-        if (tris[a].additive != tris[b].additive) return !tris[a].additive;
-        if (tris[a].depth_write != tris[b].depth_write) return tris[a].depth_write;
-        return depth(a) > depth(b);
-    });
+    constexpr float skater = 4.f;
+    const auto part = [&](std::size_t i) {
+        const auto& t = tris[i];
+        return t.additive ? 4 : t.pulled ? 0 : t.depth_write ? 1 : depth(i) + t.reach < skater ? 3 : 2;
+    };
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return part(a) != part(b) ? part(a) < part(b) : depth(a) > depth(b); });
     std::vector<std::uint32_t> expected;
-    std::size_t additive = 0, writers = 0;
+    std::array<std::size_t, 5> ends{};
     for (const auto i : order) {
-        additive += tris[i].additive ? 1u : 0u;
-        writers += tris[i].depth_write && !tris[i].additive ? 1u : 0u;
         expected.insert(expected.end(), tris[i].indices.begin(), tris[i].indices.end());
+        for (auto k = static_cast<std::size_t>(part(i)); k < ends.size(); ++k) ends[k] += 3;
     }
-    std::size_t first = 0, depth_end = 0;
-    const auto out = sort_blend_triangles(tris, vp, &first, &depth_end);
+    BlendParts parts;
+    const auto out = sort_blend_triangles(tris, vp, &parts, skater);
     require(out == expected, "The radix order of the blended triangles is the comparison sort's");
-    require(first == expected.size() - 3 * additive && depth_end == 3 * writers, "and its two boundaries are the same");
-    require(sort_blend_triangles({}, vp, &first, &depth_end).empty() && first == 0 && depth_end == 0, "An empty list sorts to an empty list");
+    require(parts.pulled == ends[0] && parts.writers == ends[1] && parts.behind == ends[2] && parts.plain == ends[3], "and its boundaries are the same");
+    require(ends[0] > 0 && ends[1] > ends[0] && ends[2] > ends[1] && ends[3] > ends[2] && ends[4] > ends[3], "(every part has triangles)");
+    require(sort_blend_triangles({}, vp, &parts).empty() && parts.pulled == 0 && parts.plain == 0, "An empty list sorts to an empty list");
 }
 
 void test_glow_cards_drawn_last() {
@@ -879,19 +882,23 @@ void test_glow_cards_drawn_last() {
     const float z[] = {5.f, 30.f, 10.f, 20.f, 1.f};
     const bool add[] = {false, true, false, true, false};
     for (std::uint32_t i = 0; i < 5; ++i) tris.push_back({{3 * i, 3 * i + 1, 3 * i + 2}, {0.f, 0.f, z[i]}, add[i]});
-    std::size_t first = 99;
-    const auto out = sort_blend_triangles(tris, vp, &first);
-    require(out.size() == 15 && first == 9, "Three blended triangles, then the two glow cards");
+    BlendParts parts;
+    const auto out = sort_blend_triangles(tris, vp, &parts);
+    require(out.size() == 15 && parts.plain == 9 && parts.behind == 9, "Three blended triangles, then the two glow cards (no skater: none in front)");
     require(out[0] == 3 * 2 && out[3] == 0 && out[6] == 3 * 4, "The blended triangles stay far to near");
     require((out[9] == 3 || out[9] == 9) && (out[12] == 3 || out[12] == 9) && out[9] != out[12], "The glow cards are the tail");
-    std::size_t none = 99;
-    (void)sort_blend_triangles(std::span<const BlendTriangle>(tris.data(), 1), vp, &none);
-    require(none == 3, "No glow card: the whole list is the blend draw");
+    (void)sort_blend_triangles(std::span<const BlendTriangle>(tris.data(), 1), vp, &parts);
+    require(parts.plain == 3, "No glow card: the whole list is the blend draw");
+    // a skater at 7 m: the tyre at 5 m and the pane at 1 m are in front, unless a corner reaches past the skater
+    (void)sort_blend_triangles(tris, vp, &parts, 7.f);
+    require(parts.behind == 3 && parts.plain == 9, "The triangle at 10 m is behind the skater, the two nearer ones in front");
+    tris[0].reach = 3.f;
+    (void)sort_blend_triangles(tris, vp, &parts, 7.f);
+    require(parts.behind == 6 && parts.plain == 9, "A triangle that reaches past the skater counts as behind");
     // the blends that write depth (Skate 2's fences and decals) lead the list, far to near among themselves
     tris[0].depth_write = tris[4].depth_write = true; // z 5 and z 1
-    std::size_t writers = 99;
-    const auto led = sort_blend_triangles(tris, vp, &first, &writers);
-    require(writers == 6 && first == 9 && led[0] == 0 && led[3] == 3 * 4 && led[6] == 3 * 2, "The depth writers first, then the plain blend");
+    const auto led = sort_blend_triangles(tris, vp, &parts);
+    require(parts.writers == 6 && parts.plain == 9 && led[0] == 0 && led[3] == 3 * 4 && led[6] == 3 * 2, "The depth writers first, then the plain blend");
     assets::SkateMap map;
     map.materials.resize(2);
     map.materials[0].retail.emplace().shader = "godray.spotlight";
@@ -956,6 +963,34 @@ void test_tree_animate_material() {
     const auto data=build_visual_map(map);
     require((data.materials[1].flags&visual_material_flags::tree_animate)&&(data.materials[1].flags&visual_material_flags::native_world),"A treeanimate material with its inputs sways");
     require(!(data.materials[2].flags&visual_material_flags::tree_animate)&&!(data.materials[3].flags&visual_material_flags::tree_animate),"Trees without the sway inputs or a bank stay still");
+}
+// research/modding/FOLIAGE_SEASON.md: which plants the seasons change, by the texture's name (names of Skate 1, 2 and 3 materials).
+void test_foliage_season_plants() {
+    for (const auto name : {"sur_Foliage_FallTreeTOP2_01_D", "org_ct_falltreetop2", "obj_foliage_oak_01_ad_a_d", "sur_Foliage_LongTree_03_D", "sur_FOLIAGE_Bush_02_D", "tallgrass_d"})
+        require(plant_kind(name, true, true) == Plant::leafy, "A leafy tree turns with the seasons");
+    for (const auto name : {"obj_FOLIAGE_LongTree_01_sm_D", "org_tree_pine_01_d", "sur_Foliage_PalmFrond_02_D", "sur_Foliage_Hedge_01_D", "obj_FOLIAGE_TreeWall_01_sm_A_D"})
+        require(plant_kind(name, true, false) == Plant::evergreen, "A pine, a palm and a hedge stay green");
+    for (const auto name : {"sur_Foliage_TreeBarkBirch_01_D", "sur_Foliage_Falltree2trunk_01_D", "org_bark_redwood_01_d", "obj_foliage_mdtree_01_sm_a_d"})
+        require(plant_kind(name, false, false) == Plant::wood, "Bark and a tree's solid part are wood");
+    require(plant_kind("sur_Foliage_BareTree_01_D", true, true) == Plant::wood && plant_kind("sur_Foliage_Branch_02_D", true, true) == Plant::wood, "Bare branches are wood");
+    for (const auto name : {"obj_railsfences_sp_un_greygate_01_d", "obj_light_sp_un_lmppstslv_01_d", "HydroTrellis_crossWiring_d", "sidewalk_treegrating01_d", "obj_other_sp_dt_treepot_01_d", "tree_shadow"})
+        require(plant_kind(name, true, true) == Plant::none, "What only shares a tree's effect or name is no plant");
+    require(plant_kind("sur_Grass_GL_UN_TFnicegrass_01_D", false, false) == Plant::none, "The lawn is ground");
+    require(plant_kind("sur_rock_cliffsidetrees_01_dt_d_proxy", false, false) == Plant::none, "Skate 2's mountains with trees painted on them are rock");
+    require(plant_kind("", true, true) == Plant::leafy && plant_kind("", true, false) == Plant::none, "An unnamed texture on a tree's effect is a tree");
+    assets::SkateMap map;map.materials.resize(2);map.textures.resize(3);
+    map.textures[2].width=256;map.textures[2].height=1; // input bank (id 3)
+    for(auto& m:map.materials){auto& r=m.retail.emplace();r.family=10u;m.alpha_mode=1;m.native_world_params=3;m.native_diffuse_alpha=true;}
+    map.materials[0].retail->parameters.push_back({"diffuse",{"sur_Foliage_FallTreeTOP2_01_D_0x00007dc203e3870a"}});
+    map.materials[1].retail->parameters.push_back({"diffuse",{"obj_railsfences_sp_un_greygate_01_d"}});
+    map.materials.resize(4);
+    map.textures[0].name="0x2c70170a001d0199";map.textures[1].name="leaves.png"; // Skate It's guid, a custom map's file
+    for(std::size_t i=2;i<4;++i){auto& m=map.materials[i];m.name="ORG_Tree_CottonwoodLeaves_02";m.alpha_mode=1;m.textures[0]=static_cast<std::uint32_t>(i-1);}
+    const auto data=build_visual_map(map);
+    namespace f=visual_material_flags;
+    require((data.materials[1].flags&f::plant_mask)==1u<<f::plant_shift&&(data.materials[2].flags&f::plant_mask)==0u,"The material carries its plant");
+    require((data.materials[3].flags&f::plant_mask)==1u<<f::plant_shift&&(data.materials[4].flags&f::plant_mask)==0u,"Skate It's named plants count, a custom map's do not");
+    require(f::look_slot(data.materials[1].flags)==0u&&f::look_slot(f::colorize|3u<<f::actor_slot_shift)==3u,"A plant is not an actor's look slot");
 }
 // RECOVERED rule of Sk8::WorldPresentation::Update 0x82791628 (render::world_presentation_step).
 void test_world_presentation_step() {
@@ -1439,6 +1474,15 @@ void test_tu3_cull_state() {
     const auto actor = cull_runs(data, data.actor_opaque_first, data.actor_opaque_count);
     require(actor.size() == 2 && actor[0].first == data.actor_opaque_first && actor[0].cull_back && !actor[1].cull_back,
             "Actor runs start at the actor range");
+    { // ==== squeeze ==== a material on its own character program: a run of its own (the characters' slim pipeline)
+        auto own = data;
+        own.materials[4].flags |= visual_material_flags::dynamic_lit;
+        own.materials[4].reserved[1] = 9;
+        const auto split = cull_runs(own, data.actor_opaque_first, data.actor_opaque_count);
+        require(split.size() == 2 && split[0].plain && !split[1].plain && !actor[0].plain, "The torso's run is plain, the others' is not");
+        own.materials[4].flags |= visual_material_flags::host_pbr;
+        require(!cull_runs(own, data.actor_opaque_first, data.actor_opaque_count)[0].plain, "A pack item with its own maps is not plain");
+    }
     bool threw = false;
     try { cull_runs(data, 0, static_cast<std::uint32_t>(data.opaque_indices.size()) + 3); } catch (const std::invalid_argument&) { threw = true; }
     require(threw, "Cull runs reject a range outside the opaque indices");
@@ -1692,6 +1736,52 @@ void test_frustum_cull() {
     cull_clusters(clusters, group_clusters(clusters), f, {}, out);
     require(out.ranges.size() == 3 && out.ranges[0].count == 60 && !out.ranges[0].alpha, "Without split_alpha they merge");
     clusters[0].alpha_prepass = false;
+    // ==== squeeze ==== (research/PERFORMANCE.md section 24) split_plain: the slim pipeline's clusters are ranges of their own
+    clusters[1].plain = 1;
+    ClusterCullOptions by_plain;
+    by_plain.split_plain = true;
+    cull_clusters(clusters, group_clusters(clusters), f, by_plain, out);
+    require(out.ranges.size() == 4 && !out.ranges[0].plain && out.ranges[0].count == 30 && out.ranges[1].first == 30 && out.ranges[1].plain && !out.ranges[2].plain,
+            "split_plain: the plain cluster is its own range, in order");
+    cull_clusters(clusters, group_clusters(clusters), f, {}, out);
+    require(out.ranges.size() == 3 && out.ranges[0].count == 60 && !out.ranges[0].plain, "Without split_plain they merge");
+    clusters[0].plain = 1, clusters[1].plain = 3;
+    cull_clusters(clusters, group_clusters(clusters), f, by_plain, out);
+    require(out.ranges.size() == 4 && out.ranges[0].plain == 1 && out.ranges[1].plain == 3, "split_plain: a range a program with a pipeline of its own");
+    clusters[0].plain = clusters[1].plain = 0;
+    { // group_ranges: by bin, and inside one the order kept
+        std::vector<CulledRanges::Range> list, scratch;
+        for (const std::uint32_t first : {5u, 0u, 9u, 2u, 7u, 4u}) list.push_back({first, 3, first % 2u == 0u});
+        group_ranges(list, scratch, [](const CulledRanges::Range& r) { return r.cull_back ? 1u : 0u; });
+        std::vector<std::uint32_t> order;
+        for (const auto& r : list) order.push_back(r.first);
+        require(order == std::vector<std::uint32_t>{5, 9, 7, 0, 2, 4} && list[3].cull_back && !list[2].cull_back, "group_ranges keeps each bin's order");
+        list.clear();
+        group_ranges(list, scratch, [](const CulledRanges::Range&) { return 63u; });
+        require(list.empty(), "group_ranges: no ranges");
+    }
+    { // which materials map.frag's s3_slim build may draw
+        VisualMaterial v;
+        v.lightmap = 7;
+        v.flags = visual_material_flags::native_world | visual_material_flags::culls_back;
+        v.reserved[1] = 3;
+        std::array<std::uint32_t, 96> row{};
+        row[24] = 23644288u; // defaultenvironment
+        row[26] = 2;
+        row[33] = 9;
+        require(plain_world_material(v, row), "An opaque, lightmapped material on its own program is plain");
+        const auto refused = [&](auto change) { auto m = v; auto r = row; change(m, r); return !plain_world_material(m, r); };
+        require(refused([](auto& m, auto&) { m.alpha_mode = 2; }) && refused([](auto& m, auto&) { m.lightmap = 0; }) &&
+                refused([](auto& m, auto&) { m.flags |= visual_material_flags::water_surface; }) && refused([](auto& m, auto&) { m.flags |= visual_material_flags::uv_scroll; }) &&
+                refused([](auto& m, auto&) { m.flags &= ~visual_material_flags::native_world; }) && refused([](auto& m, auto&) { m.family = 32; }) &&
+                refused([](auto& m, auto&) { m.family = 40; }) && refused([](auto&, auto& r) { r[24] = 0; }) && refused([](auto&, auto& r) { r[25] = 7; }) &&
+                refused([](auto&, auto& r) { r[26] = 1; }) && refused([](auto&, auto& r) { r[33] = 0; }) && plain_world_material(v, row),
+                "Blended, unlit, water, scrolling, sky, prop and see-through materials are not");
+        v.alpha_mode = 1, v.family = 10, v.flags |= visual_material_flags::tree_animate | 256u;
+        require(plain_world_material(v, row), "A tree is (its alpha test is the pre-pass's)");
+        v.alpha_mode = 0, v.family = 13, v.flags &= ~(visual_material_flags::tree_animate | 256u);
+        require(!plain_world_material(v, row), "Glass is not");
+    }
     clusters[2].never_cull = true;
     cull_clusters(clusters, group_clusters(clusters), f, {}, out);
     require(out.ranges.size() == 2 && out.ranges[0].count == 120, "A never-culled cluster (the sky) stays");
@@ -2084,6 +2174,7 @@ int main() {
         test_blend_sort_matches_comparison();
         test_world_presentation_step();
         test_tree_animate_material();
+        test_foliage_season_plants();
         test_shrub_and_water_materials();
         test_rigid_board();
         test_native_material_inputs();

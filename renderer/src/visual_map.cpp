@@ -39,13 +39,35 @@ bool retail_material_culls_back(std::string_view name) {
     return std::find(std::begin(culled), std::end(culled), name) != std::end(culled);
 }
 
-std::vector<CullRun> cull_runs(const VisualMapData& data, std::uint32_t first, std::uint32_t count, std::uint32_t vertex_base) {
+Plant plant_kind(std::string_view diffuse, bool card, bool tree_effect) {
+    std::string name(diffuse);
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto has = [&](std::initializer_list<std::string_view> words) {
+        return std::any_of(words.begin(), words.end(), [&](std::string_view w) { return name.find(w) != std::string::npos; });
+    };
+    // what stands by a plant or is drawn with its effect, and the ground
+    if (has({"treegrat", "treepot", "pottedplant", "treebase", "treecrack", "treedirt", "street", "planter", "sidewalk", "concrete", "brick", "door", "fence",
+             "rail", "gate", "sign", "light", "pipe", "metal", "banner", "trellis", "wiring", "crevice", "black", "tmoco", "terrain", "swatch", "shadow", "cars",
+             "gravel", "rock", "cliff", "obj_other"})) return Plant::none;
+    if (has({"bark_", "_bark", "treebark", "poplarbark", "trunk", "palmbud", "baretree", "branch_02", "branch2"}) &&
+        !has({"paperbark"})) return Plant::wood;
+    const bool evergreen = has({"pine", "_fir", "spruce", "cedar", "redwood", "cypress", "palm", "banana", "yucca", "cactus", "joshua", "hedge", "ivy", "fern",
+                                "birdparadise", "treewall", "treeline", "longtree_01", "longtree_02", "mediumtree", "shrubpot", "grndcvr", "eucalyptus"});
+    const bool leafy = has({"foliage", "tree", "leaf", "leaves", "bush", "shrub", "oak_", "elm_", "willow", "poplar", "spring", "bougain", "mangrove"}) || (card && has({"grass"}));
+    if (!evergreen && !leafy) return tree_effect ? Plant::leafy : Plant::none; // (an unnamed texture on a tree effect)
+    if (!card && !has({"hedge", "bush"})) return has({"tree", "oak_", "elm_", "willow", "leafy", "paperbark", "schinus"}) ? Plant::wood : Plant::none;
+    return evergreen ? Plant::evergreen : Plant::leafy;
+}
+
+std::vector<CullRun> cull_runs(const VisualMapData& data, std::uint32_t first, std::uint32_t count, std::uint32_t vertex_base, bool solid_only) {
     if (std::size_t{first} + count > data.opaque_indices.size() || count % 3) throw std::invalid_argument("Cull runs outside the opaque indices");
     std::vector<CullRun> runs;
     for (std::uint32_t t = first; t < first + count; t += 3) {
         const auto material = data.vertices.at(data.opaque_indices[t] - vertex_base).material;
         const bool cull = material < data.materials.size() && (data.materials[material].flags & visual_material_flags::culls_back);
-        if (runs.empty() || runs.back().cull_back != cull) runs.push_back({t, 0, cull});
+        if (solid_only && (material >= data.materials.size() || data.materials[material].alpha_mode != 0u || ((data.materials[material].flags >> 16) & 255u) != 0u)) continue;
+        const bool plain = material < data.materials.size() && plain_character_material(data.materials[material]);
+        if (runs.empty() || runs.back().cull_back != cull || runs.back().plain != plain || runs.back().first + runs.back().count != t) runs.push_back({t, 0, cull, plain});
         runs.back().count += 3;
     }
     return runs;
@@ -208,6 +230,9 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
             if (m.host_mask_layout == 1) v.reserved[0] |= visual_material_flags::host_detail_graph_mask; // reserved[0]'s top bit
         };
         apply_detail();
+        // ==== foliage season ==== a Skate It material (no retail block; its texture is named by its guid) keeps its author's name
+        if (!m.retail && !m.host_dynamic_lit && m.textures[0] && m.textures[0] <= map.textures.size() && map.textures[m.textures[0] - 1].name.starts_with("0x"))
+            v.flags |= static_cast<std::uint32_t>(plant_kind(m.name, v.alpha_mode != 0u, false)) << visual_material_flags::plant_shift;
         if (!m.retail) continue;
         const auto texture = [&](std::string_view role) {
             const auto* b = m.retail->binding(role);
@@ -219,11 +244,6 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
         apply_detail();
         if (const auto* d = m.retail->binding("decal"); d && (d->clamp_u || d->clamp_v))
             v.flags |= visual_material_flags::decal_clamp;
-        // ==== skate 1 decal ==== the effect samples its decal with a WRAP state (assets/skate1_world.hpp Skate1MaterialRule::decal_wrap:
-        // decaldetailspeclightmap, decalground, decalspecmap ... .fxml): the decal tiles past 0..1, no clamp (user 2026-12-01: the
-        // Community Centre's mural mound drew smeared stripes).
-        if (std::any_of(m.retail->parameters.begin(), m.retail->parameters.end(), [](const auto& q) { return q.name == "__skate1_decal_wrap"; }))
-            v.flags &= ~visual_material_flags::decal_clamp;
         if (m.retail->shader.starts_with("environment.decal")) v.flags |= visual_material_flags::decal_shader;
         if (m.retail->render_flags & 4u) v.flags |= visual_material_flags::two_sided;
         if (retail_material_culls_back(m.retail->shader)) v.flags |= visual_material_flags::culls_back;
@@ -265,6 +285,15 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
                         [](const auto& parameter) { return parameter.name == "__world_water_horizon"; }))
             v.flags |= visual_material_flags::water_surface | visual_material_flags::water_horizon | visual_material_flags::water_ocean;
         v.family = m.retail->family;
+        // ==== foliage season ==== what it grows (map.frag host_season)
+        if (!(v.flags & (visual_material_flags::dynamic_lit | visual_material_flags::colorize))) {
+            std::string_view name;
+            for (const std::string_view role : {"transparent", "diffuse"}) // (the diffuse wins)
+                for (const auto& p : m.retail->parameters)
+                    if (p.name == role && !p.values.empty() && !p.values.front().empty()) name = p.values.front();
+            const bool tree_effect = v.family == 9u || v.family == 10u;
+            v.flags |= static_cast<std::uint32_t>(plant_kind(name, tree_effect || v.alpha_mode != 0u, tree_effect)) << visual_material_flags::plant_shift;
+        }
         // REFERENCE state: Skate 2 simple_materials.wgsl foliage_colour; S3 native state pending.
         if(v.family==9u||v.family==10u||m.retail->shader=="environmentsimple.alphatest")v.alpha_cutoff=30.f/255.f;
         if(m.native_world_params){v.reserved[1]=m.native_world_params;v.flags|=visual_material_flags::native_world;if(v.family==40u)v.flags|=128u;if(v.family==9u||v.family==10u)v.flags|=256u;}
@@ -671,35 +700,42 @@ std::vector<BlendTriangle> build_blend_triangles(const VisualMapData& data) {
             const auto& p = data.vertices[index].position;
             t.centre.x += p[0] / 3.f, t.centre.y += p[1] / 3.f, t.centre.z += p[2] / 3.f;
         }
+        for (const auto index : t.indices) {
+            const auto& p = data.vertices[index].position;
+            t.reach = std::max(t.reach, length(Vec3{p[0] - t.centre.x, p[1] - t.centre.y, p[2] - t.centre.z}));
+        }
         if (const auto m = data.vertices[t.indices[0]].material; m < data.materials.size()) {
             t.additive = data.materials[m].family == host_family_glare || data.materials[m].family == host_family_godray ||
                          data.materials[m].family == host_family_additive;
             t.depth_write = !t.additive && (data.materials[m].flags & visual_material_flags::blend_depth_write) != 0;
+            // (both bits: 29 alone is another surface's on other materials)
+            constexpr auto skate1_pull = visual_material_flags::skate1_decal | visual_material_flags::skate2_decal;
+            t.pulled = !t.additive && (data.materials[m].flags & skate1_pull) == skate1_pull;
         }
         out.push_back(t);
     }
     return out;
 }
 
-std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle> triangles, const std::array<float, 16>& vp, std::size_t* additive_first,
-                                                std::size_t* depth_write_end) {
+std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle> triangles, const std::array<float, 16>& vp, BlendParts* parts,
+                                                float skater_w) {
     // HOST performance (research/PERFORMANCE.md 19): this was a comparison sort every frame that worked the clip-space w out twice a
     // comparison (0.9 ms a frame for the 10,600 blended triangles in view at San Vanelona's spawn). The same order from one key a
-    // triangle and a stable radix sort: the class (the depth writers, the plain blend, the glow cards: additive last, and within
-    // each the depth writers first), then far to near, then the list's own order for equal depths.
+    // triangle and a stable radix sort: the class (BlendParts' order), then far to near, then the list's own order for equal depths.
     struct Key { std::uint32_t key, index; };
     thread_local std::vector<Key> keys, scratch;
     thread_local std::vector<std::uint8_t> classes;
     const std::size_t n = triangles.size();
     keys.resize(n); scratch.resize(n); classes.resize(n);
-    std::array<std::size_t, 4> in_class{};
+    std::array<std::size_t, 5> in_class{};
     for (std::size_t i = 0; i < n; ++i) {
         const BlendTriangle& t = triangles[i];
         float w = vp[3] * t.centre.x + vp[7] * t.centre.y + vp[11] * t.centre.z + vp[15]; // clip-space w of the centre (column-major, row 3)
         if (w == 0.f) w = 0.f; // (-0 and +0 are one depth)
         const std::uint32_t bits = std::bit_cast<std::uint32_t>(w);
         keys[i] = {~(bits ^ ((bits >> 31) ? 0xFFFFFFFFu : 0x80000000u)), static_cast<std::uint32_t>(i)}; // ascending key = descending w
-        ++in_class[classes[i] = static_cast<std::uint8_t>((t.additive ? 2 : 0) + (t.depth_write ? 0 : 1))];
+        ++in_class[classes[i] = t.additive ? std::uint8_t{4} : t.pulled ? std::uint8_t{0} : t.depth_write ? std::uint8_t{1}
+                                : w + t.reach < skater_w ? std::uint8_t{3} : std::uint8_t{2}];
     }
     for (unsigned shift = 0; shift < 32; shift += 11) { // 11 + 11 + 10 bits, least significant first
         std::array<std::uint32_t, 2048> count{};
@@ -709,15 +745,15 @@ std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle> t
         for (const Key& k : keys) scratch[count[(k.key >> shift) & 2047u]++] = k;
         keys.swap(scratch);
     }
-    std::array<std::size_t, 4> slot{0, in_class[0], in_class[0] + in_class[1], in_class[0] + in_class[1] + in_class[2]};
+    std::array<std::size_t, 5> slot{}; // each class's first triangle, before the loop below moves it on
+    std::partial_sum(in_class.begin(), in_class.end() - 1, slot.begin() + 1);
+    if (parts) *parts = {3 * slot[1], 3 * slot[2], 3 * slot[3], 3 * slot[4]};
     std::vector<std::uint32_t> out(n * 3);
     for (const Key& k : keys) {
         const std::size_t to = 3 * slot[classes[k.index]]++;
         const auto& indices = triangles[k.index].indices;
         out[to] = indices[0], out[to + 1] = indices[1], out[to + 2] = indices[2];
     }
-    if (additive_first) *additive_first = 3 * (in_class[0] + in_class[1]);
-    if (depth_write_end) *depth_write_end = 3 * in_class[0];
     return out;
 }
 
@@ -843,12 +879,30 @@ void finish_clusters(const VisualMapData& data, const std::vector<std::uint32_t>
             c.alpha_prepass = !c.never_cull && v.alpha_mode == 1u && v.family != host_family_glare && v.family != host_family_godray &&
                               (v.flags & (visual_material_flags::water_surface | 128u | visual_material_flags::skate2_sky | visual_material_flags::skate2_decal |
                                           visual_material_flags::dynamic_lit | visual_material_flags::hair_passes | visual_material_flags::host_detail)) == 0u &&
-                              ((v.flags >> 16) & 255u) == 0u && (!native || (m < data.native_diffuse_alpha.size() && data.native_diffuse_alpha[m] != 0u));
+                              visual_material_flags::look_slot(v.flags) == 0u && (!native || (m < data.native_diffuse_alpha.size() && data.native_diffuse_alpha[m] != 0u));
         } else c.full_class = true;
     }
     std::sort(clusters.begin(), clusters.end(), [](const DrawCluster& a, const DrawCluster& b) { return a.first < b.first; });
 }
 } // namespace
+
+bool plain_world_material(const VisualMaterial& v, std::span<const std::uint32_t> row) {
+    namespace f = visual_material_flags;
+    constexpr std::uint32_t allowed = f::decal_clamp | f::decal_shader | f::two_sided | f::native_frame | f::native_world | f::culls_back | f::skate2_lightmap |
+                                      f::decal2_uv | f::tree_animate | f::plant_mask | 256u; // (256: a tree's inputs, build_visual_map)
+    if (row.size() < 96 || v.alpha_mode > 1u || !v.lightmap || !(v.flags & f::native_world) || (v.flags & ~allowed) || !v.reserved[1]) return false;
+    // the families map.frag treats on their own: glass, water, the sea's fake reflections, the sky and its cards, the HOST ones
+    if (v.family == 13u || v.family == 16u || v.family == 30u || v.family == 32u || (v.family >= 40u && v.family <= 45u)) return false;
+    // bank words: 24 the program, 25 the vertex layout (2 .. 4 skate.Park pieces, 6 .. 8, 16 and 17 water, signs, see-through), 26 = 1 a
+    // DMO, 33 the lightmap's texture
+    const std::uint32_t layout = row[25];
+    return row[24] != 0u && row[33] != 0u && row[26] != 1u && !(layout >= 2u && layout <= 4u) && !(layout >= 6u && layout <= 8u) && layout != 16u && layout != 17u;
+}
+
+bool plain_character_material(const VisualMaterial& v) {
+    namespace f = visual_material_flags;
+    return (v.flags & (f::dynamic_lit | f::native_world | f::host_pbr)) == f::dynamic_lit && v.reserved[1] != 0u;
+}
 
 std::uint32_t attach_island_clusters(VisualMapData& data, std::span<const RetailIsland> islands) {
     data.opaque_clusters.clear();
@@ -967,13 +1021,15 @@ VisualModelUpdate build_visual_model(const VisualModelBase& base, const assets::
     u.texture_first = base.textures + 1;
     u.index_first = base.indices;
     u.materials.assign(part.materials.begin() + base.materials + 1, part.materials.end());
-    const auto runs = [&](std::uint32_t first, std::uint32_t count) {
-        auto r = cull_runs(part, first, count, base.vertices);
+    const auto runs = [&](std::uint32_t first, std::uint32_t count, bool solid = false) {
+        auto r = cull_runs(part, first, count, base.vertices, solid);
         for (auto& run : r) run.first += base.indices;
         return r;
     };
     u.actor_opaque_runs = runs(part.actor_opaque_first, part.actor_opaque_count);
     u.board_opaque_runs = runs(part.board_opaque_first, part.board_opaque_count);
+    u.actor_solid_runs = runs(part.actor_opaque_first, part.actor_opaque_count, true);
+    u.board_solid_runs = runs(part.board_opaque_first, part.board_opaque_count, true);
     u.vertices = std::move(part.vertices);
     u.indices.reserve(part.opaque_indices.size() + part.blend_indices.size() + part.hair_indices.size());
     u.indices.insert(u.indices.end(), part.opaque_indices.begin(), part.opaque_indices.end());

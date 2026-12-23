@@ -5,6 +5,7 @@
 #include "skate3/assets/create_skater.hpp"
 #include "skate3/assets/foreign_cosmetics.hpp"
 #include "skate3/io/long_path.hpp"
+#include "skate3/io/plain_name.hpp"
 
 #include "skate3/assets/skater_model.hpp"
 #include "skate3/assets/ropa.hpp"
@@ -674,7 +675,7 @@ std::vector<CustomCosmeticPack> read_custom_cosmetic_packs(const std::filesystem
                 throw std::runtime_error("another pack has the id \"" + pack.id + "\"");
             packs.push_back(std::move(pack));
         } catch (const std::exception& e) {
-            if (log) log->push_back("pack " + f.filename().string() + " not loaded: " + e.what());
+            if (log) log->push_back("pack " + skate3::io::name_text(f.filename()) + " not loaded: " + e.what());
         }
     }
     return packs;
@@ -763,7 +764,7 @@ std::size_t apply_custom_cosmetics(CasDb& db, std::span<const CustomCosmeticPack
             FullCharacter c{pack.id, pack.name, e.key, e.name, full_character_id(pack.id, e.key), e.female, e.ik, e.mesh, e.thumbnail};
             if (std::any_of(characters.begin(), characters.end(), [&](const auto& o) { return o.id == c.id; })) continue;
             if (log) log->push_back("loaded " + pack.id + " \"" + c.name + "\": a full character (" + (c.female ? "female" : "male") + " skeleton, " +
-                                    c.mesh.filename().string() + "), id 0x" + hex16(c.id));
+                                    skate3::io::name_text(c.mesh.filename()) + "), id 0x" + hex16(c.id));
             characters.push_back(std::move(c));
         }
     set_full_characters(std::move(characters));
@@ -951,7 +952,7 @@ std::size_t apply_packs(CasDb& db, std::span<const CustomCosmeticPack> packs, st
             for (const auto& s : c.styles) style_names += (style_names.empty() ? "" : ", ") + s.model_name;
             say("loaded " + where + model->slot + " " + model->name + " (0x" + hex16(model_id) + "), from variant 0x" + hex16(base) +
                 ", item 0x" + hex16(material) + (c.styles.empty() ? std::string() : "; wear styles: " + style_names) +
-                (c.mesh.empty() ? std::string() : "; its own mesh " + c.mesh.filename().string()) +
+                (c.mesh.empty() ? std::string() : "; its own mesh " + skate3::io::name_text(c.mesh.filename())) +
                 (c.under_material ? " over " + model->name + " variant 0x" + hex16(c.under_material) : std::string()) +
                 (c.slot != model->slot ? "; in the " + c.slot + " list" + (c.location.empty() ? std::string() : " (" + c.location + ")") : std::string()) +
                 (c.rope ? "; rope cloth" : "") + (c.over_clothes ? "; over the clothes" : ""));
@@ -1011,8 +1012,8 @@ std::size_t apply_packs(CasDb& db, std::span<const CustomCosmeticPack> packs, st
             db.models.emplace(id, std::move(copy));
             db.model_order.push_back(id);
             say("loaded " + where + "a wear style of " + m.slot + " " + m.base_name + " (0x" + hex16(model_id) + "), model 0x" + hex16(id) +
-                ", " + std::to_string(m.variants) + " variants, its mesh " + m.mesh.filename().string() +
-                (m.skin_mesh.empty() ? std::string() : ", its torso skin " + m.skin_mesh.filename().string()));
+                ", " + std::to_string(m.variants) + " variants, its mesh " + skate3::io::name_text(m.mesh.filename()) +
+                (m.skin_mesh.empty() ? std::string() : ", its torso skin " + skate3::io::name_text(m.skin_mesh.filename())));
             models.push_back(std::move(m));
         }
     if (streamed) { // ==== online ==== added to the received items, never in place of this game's
@@ -1340,7 +1341,7 @@ CasPartMaterial build_custom_cosmetic_pbr_material(const CustomCosmetic& c, std:
             const auto pw = pow2_floor(full->width, 2048), ph = pow2_floor(full->height, 2048);
             out = pw == full->width && ph == full->height ? std::move(full) : decode_image_file(file, pw, ph);
         }
-        if (!out) std::cout << "CUSTOM_COSMETICS " << c.pack << " \"" << c.name << "\": " << file.string() << " cannot be read (left out)\n";
+        if (!out) std::cout << "CUSTOM_COSMETICS " << c.pack << " \"" << c.name << "\": " << skate3::io::name_text(file) << " cannot be read (left out)\n";
         return out;
     };
     std::uint32_t flags = 4; // an occlusion / roughness / metallic map (always: the defaults fill what is missing)
@@ -1461,7 +1462,7 @@ std::optional<SkateTexture> decode_image_file(const std::filesystem::path& path,
         FAILED(factory->CreateDecoderFromFilename(skate3::io::long_path(path).c_str(), nullptr, GENERIC_READ,
                                                   WICDecodeMetadataCacheOnDemand, &decoder)))
         return std::nullopt;
-    return decode_first_frame(factory, decoder, path.filename().string(), width, height);
+    return decode_first_frame(factory, decoder, skate3::io::name_text(path.filename()), width, height);
 #else
     (void)path; (void)width; (void)height;
     return std::nullopt;
@@ -2443,29 +2444,28 @@ bool attach_custom_cosmetic_cloth(CasPartGeometry& g, std::uint64_t key, float s
             if (pairs.insert({a, b}).second) ++joins;
         }
     }
+    // each pair into the first octet with a free lane and neither particle in it. Only the octets not yet full are looked at (a handful):
+    // over all of them this was most of a cloth item's first load (90 of 150 ms at 8,000 pairs, growing with their square)
+    std::vector<std::size_t> open;
     for (const auto& [a, b] : pairs) {
         float d2 = 0;
         for (std::size_t k = 0; k < 3; ++k) { const float d = rest[static_cast<std::size_t>(a)][k] - rest[static_cast<std::size_t>(b)][k]; d2 += d * d; }
         const float len = std::sqrt(d2);
-        bool placed = false;
-        for (auto& o : e->distance) {
-            int free = -1;
-            bool clash = false;
-            for (int l = 0; l < 8; ++l) {
-                if (o.a[static_cast<std::size_t>(l)] < 0) { if (free < 0) free = l; continue; }
-                if (o.a[static_cast<std::size_t>(l)] == a || o.a[static_cast<std::size_t>(l)] == b || o.b[static_cast<std::size_t>(l)] == a ||
-                    o.b[static_cast<std::size_t>(l)] == b) { clash = true; break; }
-            }
-            if (clash || free < 0) continue;
-            const auto l = static_cast<std::size_t>(free);
-            o.a[l] = static_cast<std::int16_t>(a), o.b[l] = static_cast<std::int16_t>(b), o.lo[l] = len, o.hi[l] = len;
-            placed = true;
-            break;
+        auto at = std::find_if(open.begin(), open.end(), [&, a = a, b = b](std::size_t i) {
+            const auto& o = e->distance[i];
+            for (std::size_t l = 0; l < 8; ++l)
+                if (o.a[l] >= 0 && (o.a[l] == a || o.a[l] == b || o.b[l] == a || o.b[l] == b)) return false;
+            return true;
+        });
+        if (at == open.end()) {
+            at = open.insert(at, e->distance.size());
+            e->distance.emplace_back();
         }
-        if (!placed) {
-            auto& o = e->distance.emplace_back();
-            o.a[0] = static_cast<std::int16_t>(a), o.b[0] = static_cast<std::int16_t>(b), o.lo[0] = len, o.hi[0] = len;
-        }
+        auto& o = e->distance[*at];
+        std::size_t l = 0;
+        while (o.a[l] >= 0) ++l;
+        o.a[l] = static_cast<std::int16_t>(a), o.b[l] = static_cast<std::int16_t>(b), o.lo[l] = len, o.hi[l] = len;
+        if (l == 7) open.erase(at);
     }
     e->header[0] = static_cast<std::uint32_t>(rest.size());
     e->header[4] = static_cast<std::uint32_t>(pairs.size());

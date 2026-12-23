@@ -45,6 +45,7 @@ int main() {
         require(config.online_speed && *config.online_speed, "default file has online_speed = on");
         require(config.online_physics && *config.online_physics, "default file has online_physics = on"); // ==== online physics ====
         require(lf(read_bytes(fresh)).find("living_world") == std::string::npos, "default text has no living_world (removed 2026-12-11)");
+        require(config.shader_notice && *config.shader_notice, "default file has shader_notice = on"); // ==== shader notice ====
         // ==== no board magnetism ==== off in the default file; on reads
         require(config.no_board_magnetism && !*config.no_board_magnetism, "default file has no_board_magnetism = off");
         require(config.instant_marker_teleport && !*config.instant_marker_teleport, "default file has instant_marker_teleport = off");
@@ -118,6 +119,20 @@ int main() {
             const std::string added = read_bytes(file);
             require(added.find("vsync = on") < added.find("[mods]") && pc::load(file).vsync.value_or(false),
                     "a file without vsync gets it above its first section");
+        }
+        // ==== hdr ==== auto in the default file, the levels automatic; the three words read, anything else ignored; saved as the page does
+        require(config.hdr.value_or(-1) == 2 && config.hdr_white.value_or(-1.f) == 0.f && config.hdr_peak.value_or(-1.f) == 0.f && config.hdr_hud.value_or(-1.f) == 100.f,
+                "default file: hdr auto, automatic levels");
+        {
+            const auto file = dir / "hdr.ini";
+            write_bytes(file, "hdr = auto\nhdr_white = 250\nhdr_peak = 900\nhdr_hud = 60\n");
+            const auto read = pc::load(file);
+            require(read.hdr.value_or(-1) == 2 && read.hdr_white.value_or(0.f) == 250.f && read.hdr_peak.value_or(0.f) == 900.f && read.hdr_hud.value_or(0.f) == 60.f, "hdr keys read");
+            for (int mode = 0; mode < 3; ++mode)
+                require(pc::save_setting(file, "hdr", pc::format_hdr(mode), pc::hdr_description) && pc::load(file).hdr.value_or(-1) == mode, "hdr round trip");
+            write_bytes(file, "hdr = maybe\nhdr_white = bright\nhdr_peak = -5\n");
+            const auto bad = pc::load(file);
+            require(!bad.hdr && !bad.hdr_white && !bad.hdr_peak, "bad hdr values are ignored");
         }
         // ==== field of view ==== 100 in the default file; read, clamped to 70..130, a bad value ignored; saved like the other rows;
         // 100 % leaves the rig's FOV as it is, 130 % widens the view height 1.3x.

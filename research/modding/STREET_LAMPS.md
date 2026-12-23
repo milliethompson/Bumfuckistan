@@ -6,7 +6,7 @@ fills it, `assets/src/skate_map.cpp`). So the lamps were found by shape at map l
 
 **2026-11-30: the detector is no longer run** (user: "completely remove the auto lighter", "get rid of all the lights on the skate 1
 map", "and get rid of the skate 2 map lights"). `viewer/src/debug_viewer.cpp` publishes the district's HostLamps with no heads, so
-a map lights only its lamp list, its custom-map lights and Glow Painter bulbs; Skate 1 / Skate 2 maps (no list) have none. The
+a map lights only its lamp list, its custom-map lights and Glow Painter bulbs; the Skate 1 map (no list) has none, the Skate 2 map only its theatre signs (last section). The
 detector below is kept for reference and `tools/deck_viewer/surfaces_tests.cpp`.
 
 ## Detector (`include/skate3/host_lamps.hpp`, `find_host_lamps`)
@@ -66,7 +66,8 @@ repeated fixtures (sign or traffic-light heads) may be lit.
   a fixed 100 .. 130 m fade still did (the 96 nearest heads were all within ~60 m in University) and cost frame time (96 lights
   and 96 glow tests per pixel). Now 64 lights and 32 cheap glow tests.
 - `renderer/shaders/map.frag`:
-  - `host_lamp_strength`: Off 0; On 1; Auto `1 - smoothstep(0.25, 0.5, host_sky_level())` with a custom sky, 0 with the retail sky.
+  - `host_lamp_strength`: Off 0; On 1; Auto `1 - smoothstep(0.25, 0.5, host_sky_level())` with a custom sky, 0 with the retail sky. (Auto's numbers
+    since 2026-12-23: last section.)
   - `host_lamp_light` (per lamp, x its weight = heads x fade): warm white (1.0, 0.78, 0.52) x 15 x wrapped facing ((N.L + 0.4) / 1.4) x (1 - x²)² / (d² + 16),
     x = d² / 30², summed; x brightness. About 0.32 straight under a 5.5 m lamp (the retail sun is 0.45), about 0.04 on the ground
     12 m out (3.5 x the first version) and still lit at 20 m. No shadow. (The first version, 10 / (d² + 1) with plain N.L to 18 m, was too narrow: user test.)
@@ -221,3 +222,66 @@ lights have". Local build only (GPU Limit folder), not committed.
 - Checks: skate3_mods_check (synthetic two-post map: one light per post at the bulb, size, colour; the Light button, Clear, Undo,
   LB / RB, the saved Light reloading). Not checked in game: the look of the bulbs and their light at night, how many lights a
   painted University ends up with (the 64 nearest are lit), performance of the rebuild on a big district.
+
+## Skate 2: the theatre signs light the street (2026-12-22)
+
+User, at the downtown theatre's marquee at night: "these textures on skate 2 can you make them give off light". The sign was bright,
+the street, wall and skater round it black. `modding/data/lamps/SanVanelona.txt` (data only, no code): 18 lamps.
+
+- The textures: `obj_sign_marquee_01` / `_02` (bulb columns / rows, their UVs scroll) and `_03` (the red and gold ornament), retail
+  `incandescent.*` materials: drawn at their own brightness, lighting nothing. The letter board (`_04`) is a plain material: the lamps
+  light it. The Skate 2 map uses them at the theatre only: its front (59 m along x 623 facing -x, 22 m along z 588.7 facing -z), two
+  walls of the courtyard behind it, and the two tall Deco signs.
+- A strip is a row of lamps 1.4 m out from it, about 8 m apart (15 m in the courtyard), size 3 (12 m of near field, so a row reads as
+  one light), range 35 m; a tall Deco sign, lit on every side, has one lamp inside it.
+- Strength: each strip's lit area x its texture's mean light (texels squared, as the renderer does), one global scale over all of them,
+  set by eye: twice this was "a little too bright" (user, on a preview).
+- Colour: hue 0.115, saturation 0.78, a little yellower than the bulbs (0.092 / 0.79 for the columns). Dynamic Lighting clamps a light's
+  chroma to 0.5 .. 1.6 x its brightness (map.frag `host_light_tint`), so a deep orange loses its hue: the first list, in the bulbs' own
+  mean colour (0.068 / 0.83, the ornament's red in it), lit the plaza salmon pink. The same clamp holds for every street lamp.
+- Tried first: one-sided softboxes along the top of the letter board, so nothing behind the sign is lit (lamps shine through walls; an
+  open roof is 7 to 9 m behind it). Their half space ends in a plane, and with the display's square root that end is a hard line: across
+  the ceiling next to the sign and diagonally over the next building. They also cost a full loop per pixel, where lamps go to the lamp
+  volume.
+- Painting the bulbs instead (Glow Painter) would give one lamp for each painted face, two for the whole 59 m front. DownTown's
+  automatic sign glow (`enhance_all_mart_signs`) reaches 4 to 9 m and is on by day.
+- They are street lamps to every setting: Graphics Overhaul on, Street Lamps Auto (night) or On, Lamp Brightness. Lamp Temperature
+  leaves them alone (own colour). The Lamp Editor opens with them on this map, and a player's own list replaces them.
+- Method: the lights were tuned without the game running. One real pair of stills (lights off / on), the camera fitted to the sign's
+  outline, the map's geometry ray-cast from it, and the shader's lamp, tint and tone rules applied to the off picture: it matched the
+  on picture to about 14 of 255 on average, edges in the same places, so other lists could be judged in seconds.
+- Checked in the game (the user's settings, 1440p, with and without the list): the front, the building across the plaza, the side
+  street, the courtyard, the plaza's Deco sign, and the front with God Rays on (a faint golden mist). No hard edges, no pink; the front
+  is within 2 of 255 of the preview the user said "Looks good" to, in each colour's mean.
+- Cost (uncapped, RTX 4070 Ti SUPER; without the list = the mean of a run before and one after): the front 1.42 -> 1.62 ms a frame
+  (705 -> 616 fps), the side street 1.15 -> 1.54 ms (869 -> 650 fps). The first runs said 4.1 -> 4.9 ms: something else had the
+  graphics card, seen only in the run's own frame times (they fell to 1.7 ms half way).
+- 12 lamps of size 4, further apart, give the same light within about 15 % and were no better: 0.06 ms cheaper on the side street, not at
+  the front (with fewer lamps a cell the frame keeps the loop instead of the lamp volume). The 18 stayed.
+
+## Auto judged a sunny sky as night (2026-12-23)
+
+User: "the toggle auto for the lights dont work they just stay on". Two causes:
+
+- Auto's rule was 1 - smoothstep(0.25, 0.5, level), level = the custom sky's light over the retail day's. Automatic brightness brings every
+  sky picture as bright as a day's to level 1 and each Sky Brightness step below halves it, so the rule was a switch: off at -1, fully lit
+  at -2, whatever the picture. The Sky Brightness row goes from -8 to 2; Sunny Day at -2 (a blue sky, sun and shadows) had 64 lamps lit at
+  the University.
+- The shipped Moonlit Night and Red Night looks set Street Lamps to On, and a sky picked after them keeps that On (the user's own
+  settings were Moonlit Night's, one step darker). They are on Auto now: at their brightness (-5, -6) it lights them exactly as On did.
+
+Now: `render/host_sky.hpp` `host_lamp_dusk` (1 - smoothstep(0.08, 0.2, level)) and `host_lamp_strength` (Off 0, On 1, Auto the dusk
+under a custom sky, 0 under the game's own) are the only copy of the rule. It was written out five times (host_lamp_reach.glsl, the lamps
+sent, the lamp shadows, the painted bulbs, the choice between sun and lamp shafts). `host_lamp_params.y` carries the strength to the
+shaders instead of the mode. All of it follows: the lamps' light, glow and halos, painted bulbs, the skater's lamp shadows, the shafts.
+
+| Sky Brightness (a sky as bright as a day's) | 0 | -1 | -2 | -3 | -4 | -5 and below |
+| --- | --- | --- | --- | --- | --- | --- |
+| Auto before | 0 | 0 | 1 | 1 | 1 | 1 |
+| Auto now | 0 | 0 | 0 | 0.68 | 1 | 1 |
+
+- Not the cause: the editors. Both force the lamps on while open and put the saved mode back on closing (skate3_mods_check, both), and a
+  map change starts them off.
+- Still lit by day on purpose: a custom map's day lights, neon and sign glow, and textures painted with Light Off (the shipped paint has
+  such a texture only in Skate It's Paris).
+- `host_night()` (map.frag: neon light, water, the night's sky fill) keeps its old numbers.

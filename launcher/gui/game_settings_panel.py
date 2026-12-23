@@ -48,7 +48,13 @@ GAME_KEYS_ADDED = [("verbose_log", "off", ("Verbose logging (on / off): on = mor
                     ("fullscreen", "vsync", "fps_counter", "max_fps")),
                    ("living_world", "off", ("Living world (on / off): pedestrians, traffic and AI skaters in the open-world maps. How many of each follows",
                                             "Start > Free Play > X Settings (traffic / pedestrians / AI skaters)."),
-                    ("world_dmos", "exposure_ev", "verbose_log"))]
+                    ("world_dmos", "exposure_ev", "verbose_log")),
+                   # ==== vulkan 1.2 ==== (user 2026-12-22: "have it as a render option default vk 1.3 but have it so yk older pcs can play it")
+                   ("vulkan", "auto", ("Vulkan version: auto = 1.3 on a graphics card that has it and 1.2 on an older one, vulkan_1_3 = ask for 1.3 (a card without",
+                                       "it still gets 1.2), vulkan_1_2 = the way older cards are drawn, on any card. Leave it on auto unless the game does not start",
+                                       "or picks the wrong card."),
+                    ("verbose_log", "fullscreen", "vsync", "max_fps"))]
+CHOICE_NAMES = {"vulkan_1_3": "Vulkan 1.3", "vulkan_1_2": "Vulkan 1.2"}  # what a choice shows, where its config.ini word reads badly
 
 
 # Keys of older builds' config.ini that have no switch any more: every game goes online when the player picks something online.
@@ -292,10 +298,11 @@ class GameSettingsPanel(QWidget):
             return w
         if s.kind == "choice":
             w = QComboBox()
-            w.addItems(s.choices)
-            w.setCurrentIndex(max(0, w.findText(s.value)))
+            for choice in s.choices:
+                w.addItem(CHOICE_NAMES.get(choice, choice), choice)
+            w.setCurrentIndex(max(0, w.findData(s.value)))
             w.setMinimumWidth(160)
-            w.currentTextChanged.connect(lambda t, s=s: self._write(s, t))
+            w.currentIndexChanged.connect(lambda _i, w=w, s=s: self._write(s, w.currentData()))
             return w
         if s.kind == "number":
             negative = s.value.startswith("-")

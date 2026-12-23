@@ -15,9 +15,10 @@ add_library(skate3_render_scene STATIC
   src/snapshot.cpp
   src/shadows.cpp
   src/visibility.cpp
-  src/host_glow_paint.cpp)
+  src/host_glow_paint.cpp
+  src/hdr.cpp)
 target_include_directories(skate3_render_scene PUBLIC include)
-target_link_libraries(skate3_render_scene PUBLIC skate3_core skate3_assets)
+target_link_libraries(skate3_render_scene PUBLIC skate3_core skate3_assets PRIVATE dxgi user32)
 
 set(SKATE3_SHADER_SOURCES
   shaders/collision.vert shaders/collision.frag
@@ -32,7 +33,7 @@ set(SKATE3_SHADER_SOURCES
   shaders/park_mask.frag shaders/park_edge.frag shaders/blur_masked.frag shaders/fisheye.frag shaders/replay_fx.frag
   shaders/park_postfx.frag shaders/park_char_mark.frag shaders/ambient_occlusion.frag shaders/depth_of_field.frag shaders/sun_rays.frag shaders/god_rays.frag shaders/lamp_rays.frag shaders/lamp_volume.frag shaders/lamp_volume.vert shaders/map_depth.frag
   shaders/shadow_caster_alpha.vert shaders/shadow_caster_alpha.frag
-  shaders/hom_bones.vert shaders/hom_bones.frag)
+  shaders/hom_bones.vert shaders/hom_bones.frag shaders/hdr_output.frag)
 set(SKATE3_SHADER_OUT "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 set(SKATE3_PAINT_GLSL "${CMAKE_CURRENT_SOURCE_DIR}/shaders/paint_glow.glsl")
 # the frame block and the lamps' light, shared by map.frag and lamp_volume.frag (==== lamp volume ====)
@@ -161,6 +162,9 @@ foreach(shader IN LISTS SKATE3_SHADER_SOURCES)
   if(name STREQUAL "lamp_volume.frag")
     list(APPEND _shader_dependencies ${SKATE3_FRAME_GLSL})
   endif()
+  if(name MATCHES "^(bloom|park_postfx|hdr_output)\\.frag$") # ==== hdr ====
+    list(APPEND _shader_dependencies "${CMAKE_CURRENT_SOURCE_DIR}/shaders/hdr_math.glsl")
+  endif()
   add_custom_command(
     OUTPUT "${out}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${SKATE3_SHADER_OUT}"
@@ -196,13 +200,14 @@ set_property(GLOBAL PROPERTY SKATE3_WEATHER_SHADERS ${SKATE3_WEATHER_SHADERS})
 # translated world programs (the district, merged skate.Park objects, dropper props) and `character` with only the character programs
 # (skater, board, living-world actors, hair); map_world.vert is map.vert without the character fog output for the world pipelines.
 # Each map pipeline compiles the variant its draws need: one shader with both program sets made a cold driver compile take minutes.
-set(SKATE3_MAP_world_FLAGS -DSKATE3_MAP_SPLIT=1)
+# ==== squeeze ==== SKATE3_PC_MATH (shaders/native_math.glsl): the programs in a PC GPU's arithmetic, not the console's
+set(SKATE3_MAP_world_FLAGS -DSKATE3_MAP_SPLIT=1 -DSKATE3_PC_MATH=1)
 set(SKATE3_MAP_world_DEPENDENCY)
 if(_skate3_native_world)
   list(APPEND SKATE3_MAP_world_FLAGS -DSKATE3_NATIVE_WORLD=1 ${SKATE3_NATIVE_INCLUDE_FLAGS})
   list(APPEND SKATE3_MAP_world_DEPENDENCY "${SKATE3_NATIVE_WORLD_INC}")
 endif()
-set(SKATE3_MAP_character_FLAGS -DSKATE3_MAP_SPLIT=1)
+set(SKATE3_MAP_character_FLAGS -DSKATE3_MAP_SPLIT=1 -DSKATE3_PC_MATH=1)
 set(SKATE3_MAP_character_DEPENDENCY)
 if(_skate3_native_character)
   list(APPEND SKATE3_MAP_character_FLAGS -DSKATE3_NATIVE_CHARACTER=1 ${SKATE3_NATIVE_INCLUDE_FLAGS})
@@ -235,7 +240,7 @@ foreach(variant_shader IN ITEMS world:map.frag character:map.frag world:map.vert
     COMMAND Vulkan::glslc --target-env=vulkan1.3 -O -Werror ${_shader_format} ${SKATE3_MAP_${variant}_FLAGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}" -o "${out}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}" ${SKATE3_MAP_${variant}_DEPENDENCY}
-            "${SKATE3_PAINT_GLSL}" ${SKATE3_FRAME_GLSL}
+            "${SKATE3_PAINT_GLSL}" ${SKATE3_FRAME_GLSL} "${CMAKE_CURRENT_SOURCE_DIR}/shaders/native_math.glsl"
     COMMENT "glslc ${shader} (${variant} variant)"
     VERBATIM)
   if(_shader_format)
@@ -312,3 +317,21 @@ target_compile_definitions(skate3_xenos_translate PRIVATE
 if(MSVC)
   target_compile_options(skate3_xenos_translate PRIVATE /W4 /permissive- /utf-8)
 endif()
+# ==== fast compile ==== src/spirv_trim.hpp (tests/rendering/spirv_trim_tests.cpp): a small shader cut down for its constants, then this
+# build's own map shaders where it has them.
+set(_spirv_trim_test "${CMAKE_CURRENT_BINARY_DIR}/spirv_trim_test.spv")
+add_custom_command(OUTPUT "${_spirv_trim_test}"
+  COMMAND Vulkan::glslc --target-env=vulkan1.3 -O "${CMAKE_CURRENT_SOURCE_DIR}/../tests/rendering/spirv_trim_test.frag" -o "${_spirv_trim_test}"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/rendering/spirv_trim_test.frag"
+  VERBATIM)
+add_executable(skate3_spirv_trim_tests ../tests/rendering/spirv_trim_tests.cpp "${_spirv_trim_test}")
+target_include_directories(skate3_spirv_trim_tests PRIVATE src)
+add_test(NAME spirv_trim COMMAND skate3_spirv_trim_tests "${_spirv_trim_test}" "${SKATE3_SHADER_OUT}/map_world.frag.spv" "${SKATE3_SHADER_OUT}/map_character.frag.spv")
+# ==== vulkan 1.2 ==== (tests/rendering/vulkan12_tests.cpp) which Vulkan a card gets, and every shader above as a Vulkan 1.2 card gets it
+find_program(SKATE3_SPIRV_VAL spirv-val HINTS "$ENV{VULKAN_SDK}/Bin")
+add_executable(skate3_vulkan12_tests ../tests/rendering/vulkan12_tests.cpp)
+target_include_directories(skate3_vulkan12_tests PRIVATE include src)
+target_link_libraries(skate3_vulkan12_tests PRIVATE Vulkan::Vulkan)
+target_compile_definitions(skate3_vulkan12_tests PRIVATE NOMINMAX)
+add_dependencies(skate3_vulkan12_tests skate3_renderer_shaders skate3_weather_shaders)
+add_test(NAME vulkan12 COMMAND skate3_vulkan12_tests "${CMAKE_CURRENT_BINARY_DIR}/vulkan12_shaders" "$<$<BOOL:${SKATE3_SPIRV_VAL}>:${SKATE3_SPIRV_VAL}>" "${SKATE3_SHADER_OUT}" "${SKATE3_WEATHER_SHADER_DIR}")

@@ -1,7 +1,7 @@
 # Online play: the client of the Skate 2 Rust port's dedicated servers (research/ONLINE.md). No game code here: the
 # connection's encryption, the transport, the protocol's messages, the replay-frame codec and the threaded client.
 add_library(skate3_online STATIC src/crypto.cpp src/range.cpp src/frames.cpp src/protocol.cpp src/transport.cpp src/client.cpp src/facts.cpp
-  src/remote_look.cpp src/ce_items.cpp src/hardware.cpp src/demo_owner.cpp)
+  src/remote_look.cpp src/ce_items.cpp src/tournament.cpp src/hardware.cpp src/demo_owner.cpp)
 target_include_directories(skate3_online PUBLIC include)
 if(WIN32)
   target_link_libraries(skate3_online PUBLIC ws2_32 bcrypt advapi32)
@@ -11,9 +11,9 @@ if(MSVC)
 endif()
 
 # ==== demo owner ==== the moderators' reader of a demo's owner line (tools/demo_id.cpp): never shipped; its key, demo-id.key,
-# lives beside the exe and never in the repo.
+# lives beside the exe and never in the repo. It checks the demos' seals as the game does (skate3_online_release's seal key).
 add_executable(skate3_demo_id tools/demo_id.cpp)
-target_link_libraries(skate3_demo_id PRIVATE skate3_online)
+target_link_libraries(skate3_demo_id PRIVATE skate3_online_release)
 if(MSVC)
   target_compile_options(skate3_demo_id PRIVATE /W4 /WX /permissive-)
 endif()
@@ -28,7 +28,7 @@ endif()
 # Raise _online_release_default with each Rust port release: its servers turn older builds away. A build folder made before
 # a raise keeps its cached version, so a cached value nobody chose (the previous default) follows the new one; a version
 # given with -DSKATE3_ONLINE_RELEASE_VERSION stays.
-set(_online_release_default "0.3.8")
+set(_online_release_default "0.3.9")
 if(DEFINED CACHE{SKATE3_ONLINE_RELEASE_VERSION})
   if(DEFINED CACHE{SKATE3_ONLINE_RELEASE_DEFAULT_SEEN})
     set(_online_release_old "${SKATE3_ONLINE_RELEASE_DEFAULT_SEEN}")

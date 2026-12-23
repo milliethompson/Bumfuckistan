@@ -476,11 +476,10 @@ services / settings; main.cpp `ground_update`, called from `game_owner_tick`):
    into the persistent correction (Board+276), so it acts as a spring back to
    the entry angle while P (0.05 on an error clamped to MaxAngleDiff 0.1) and I
    (0.03) ramp the command: a nose manual reaches -5 deg after 18 ticks and
-   settles at ~-17 deg after ~40 (TU3 arithmetic). The one input fixed: the
-   noise time is Processed2664 (published at 82DB46A4 before
-   CalcSuggestedState), not Player+1344, which SetPhysicsState zeroes before
-   the update; it differs only on a state-entry tick (`--host-manual-noise-time`
-   restores the old input).
+   settles at ~-17 deg after ~40 (TU3 arithmetic). The noise time is
+   Processed2664, which SetPhysicsState zeroes together with Player+1344
+   (measured, research/PHYSICS_PARITY.md); `--host-manual-noise-time` reads the
+   timer from before a state change.
 5. GroundAnimation (103) runs 82D33E30's non-jump branch the same way (foot
    forces with argument 1, slide friction on the state timer, braking, drag)
    and its Exit 82D33DB8 (drag 0, standard wheels, the jump velocity re-applied
@@ -2304,7 +2303,7 @@ family reads its publication and throws on an absent producer.
 | runout.offboard_flag_331 / offboard_velocity_128 | REF | OffBoard 331 (BipedAir Fill 82D30300 true / LandingOnDeck Fill 82D4DFC8 the manager's trajectory, else the reset) / OffBoard 64 (the shared Biped velocity 512 every state; BipedAir's sampled velocity in 501) (`--host-offboard`: the HOST reset) | OffBoard 331 / 64 |
 | runout.reckoning_velocity_16 | REF | Skeleton+16176 COM velocity (deck velocity without a skater: HOST) | Reckoning16 |
 | runout.reckoning_up_96 | REF | reckoning up | Reckoning96 |
-| runout.skeleton_vector_0 | REF | Skeleton12624 drive frame 0 X of the completed tick (the mapped record at ProcessData, the IK output after a Biped update); `--host-offboard`: effective deck X (HOST) | Skeleton drive frame 0 |
+| runout.skeleton_vector_0 | REF | the effective skeleton root Z of the completed tick (the way the skater faces, negated while mirrored); before the first root: effective deck Z (HOST) | PhysOutSkeleton 0 (82BBA60C..620) |
 | runout.animation_mirrored | REF | actor stance | ISkaterAnim virtual 28 |
 | wipeout.over_599 / no_support_time_548 / profile_148 / below_surface_82 / hips_right_angle_496 / hips_up_angle_500 | REF | Wipeout300 Fill 82D3EEE8 of the completed tick in WipeoutGround (`wipeout_owner.hpp` fill: recovery over / no-support time / control profile / below-surface flag / hips angles against the contact normal), else the reset values (false / 0); `--host-wipeout`: reset values (HOST) | Wipeout300 Fill, state flag 82 |
 | wipeout.collision_time_144 | REF | Wipeout300 Fill: the predicted collision time of the wipeout prediction (trajectory world query), else FLT_MAX (82DE3F38 reset); `--host-wipeout`: FLT_MAX (HOST) | Wipeout300 Fill |
@@ -2773,10 +2772,10 @@ presets On Screen Help. Menu data comes from `python tools/menus/export_menu_dat
   challenge's game and plays its rounds (the challenge runs on every game from each player's own facts; whoever made the
   game's host starts it with Multiplayer > Start Challenge; test aid `--online-start SECONDS` starts it that long after a
   second skater arrives). 1-Up games are shared with the Skate 2 PC
-  port's players (run against that game: every state change on the same tick). S.K.A.T.E., Spot Battle and Hall of Meat
-  are shared too when the user's Skate 2 data is found (config.ini `skate2_data`, or a `skate 2 data` folder beside the
+  port's players (run against that game: every state change on the same tick). S.K.A.T.E., Spot Battle, Hall of Meat
+  and Death Race are shared too when the user's Skate 2 data is found (config.ini `skate2_data`, or a `skate 2 data` folder beside the
   game's): that port runs SKATE 2's scripts for them, and so does this one then (`missions/skate2_challenge.*`,
-  `--online-skate2 <skate,spot,hom|all|none>`, default all; whole games tick for tick against the real Rust game); without
+  `--online-skate2 <skate,spot,hom,race|all|none>`, default all; whole games tick for tick against the real Rust game); without
   the data they are games between players of this port. In an online game the pause menu is TU3's online crossbar mode
   (Online Challenge Map on the Challenge Map screen, Start Challenge, Player List, Host Actions > Make Session Private /
   Public, Quit Session = offline again, still signed in). In a lobby the HUD is TU3's: the "Challenge Lobby" / "Freeskate"
@@ -2791,8 +2790,8 @@ presets On Screen Help. Menu data comes from `python tools/menus/export_menu_dat
   TU3's versus results screen. Player List is TU3's screen (the host: Kick, Make Host); Quit Session leaves at once.
   Test aids: env `SKATE3_ONLINE_SHOTS=<dir>` + `SKATE3_ONLINE_SHOT_EVERY=<frames>` takes PNGs through a round, env
   `SKATE3_ONLINE_VOTE=<0..3>` votes that on every run, env `SKATE3_ONLINE_TEST_PRIVATE=<seconds>` / `SKATE3_ONLINE_TEST_MOVE=<seconds>:<challenge>`
-  make the host turn the session private / move it, `--online-skate2 skate,spot,hom,race` also offers the Death Races (work in
-  progress: "all" leaves them out), env `SKATE3_ONLINE_TEST_LEAVE=<round tick>` leaves the round through the
+  make the host turn the session private / move it, `--online-skate2 race` offers the shared Death Races
+  alone, `--online-race-gates N` rides a race's course, env `SKATE3_ONLINE_TEST_LEAVE=<round tick>` leaves the round through the
   pause menu's Leave Challenge row from that tick, env `SKATE3_ONLINE_TEST_CHAT=<line>` types that line through the chat
   prompt (T in the game) and sends it (`SKATE3_ONLINE_TEST_CHAT_WAIT` seconds after the chat is enabled, default 3; PNGs
   chat_prompt / chat_view / chat_heard in `SKATE3_ONLINE_SHOTS`), env `SKATE3_ONLINE_TEST_BURST=<ms>` delivers the other players' frames in
@@ -2853,9 +2852,14 @@ presets On Screen Help. Menu data comes from `python tools/menus/export_menu_dat
   previous logs. `--collision-response-trace` prints every 82D944E8 answer and
   each PhysicsAir CalcVelFromJump board velocity.
 - `--host-manual-noise-time` (diagnostic): CalcManualEffect's procedural
-  noise time is the state timer Player+1344 (zeroed by a state change before
-  the update) instead of Processed2664, the previous behaviour (see Ground
-  riding, "Manual controller audit").
+  noise time is the timer from before a state change, the previous behaviour
+  (see Ground riding, "Manual controller audit").
+- `--host-live-motion` (diagnostic): the Update reads the live deck's velocity after a state change moved it, the behaviour before
+  2026-12-21, instead of the words ProcessInput filled (Processed400 / 416 / 720 / 2616; research/PHYSICS_PARITY.md).
+- `--host-air-reckoning-order` (diagnostic): the air states' reckoning one tick late, after an extra ground update on the take-off tick, the
+  previous behaviour (research/NATE_POP_TIMING.md 7, research/PHYSICS_PARITY.md).
+- `--tu3-words OUT` / `--tu3-force IN` / `--tu3-force-pre` (diagnostic): one-tick comparison of the board with a TU3 blocks recording
+  (tu3_words.hpp, tools/recomp_trace_mod/tu3_words.py, research/PHYSICS_PARITY.md).
 - `--host-manual-pop` (diagnostic): the GroundAnimation pop's 82D93618 input without Processed2484 / 2488,
   the previous behaviour. By default the jump kernel gets Processed2484 (bit 0x800 TrickFromManual selects
   physics_mode +64 as the minimum target height: Easy 1.53 m instead of 1.71) and Processed2488 (bit

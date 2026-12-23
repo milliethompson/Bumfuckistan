@@ -101,8 +101,9 @@ show it), **A** steps to the next value, **B** goes back.
 | Skate Out of Bounds | `skate_out_of_bounds` | at once: out-of-bounds ground no longer teleports you back and grass no longer makes you bail; online only with Online Free Roam, in free skate |
 | No Invisible Walls | `no_invisible_walls` | at once: the walls you cannot see at the edges of Downtown are gone; online only with Online Free Roam, in free skate |
 | Instant Marker Teleport | `instant_marker_teleport` | at once: LB + D-pad up (or Go To Marker) takes you back to your marker straight away, with no hold and no static. Still once per press, never during a challenge |
-| No Board Magnetism | `no_board_magnetism` | at once: a jump on foot is no longer pulled onto your board (the game's own landing assist); you land on it only if the jump already comes down on the deck. Y still gets you on. Offline only, not in a played demo |
+| No Board Magnetism | `no_board_magnetism` | at once: a jump on foot is no longer pulled onto your board (the game's own landing assist); you land on it only if the jump already comes down on the deck. Y still gets you on. Offline only |
 | Online Free Roam | `online_free_roam` | at once: no play area in an online free skate; rounds keep theirs |
+| Shader Compile Notice | `shader_notice` | at once: off, the "Compiling shaders" words and bar at the top left are not shown. The shaders still compile and the picture is simpler until they are in |
 | Brightness | `exposure_ev` | at once (the Up / Down keys do the same) |
 | Button Prompts | `button_prompts` | at once (Automatic, Xbox, PlayStation; from Xbox to PlayStation: next map) |
 | World Objects | `world_dmos` | next map |
@@ -119,6 +120,11 @@ game you have to close still leaves it.
 Turn it on, play until the problem shows, close the game and send that file before you start the game again (the next start
 empties it). Without the switch the log still says which shader set started compiling and, every 30 seconds, which ones are
 still running (`SHADER_COMPILE` lines).
+
+**Vulkan version** is also in the launcher alone (Settings > Game; `vulkan` in `config.ini`, or `--vulkan WORD`), read when the game
+starts. `auto` uses Vulkan 1.3 on a graphics card that has it and 1.2 on an older one, `vulkan_1_3` asks for 1.3 and `vulkan_1_2`
+draws the older way on any card. The `VULKAN` lines at the top of `gamedata\last_run.log` say which one runs and, on 1.2, how
+each missing part is done.
 
 Anti-Aliasing (`msaa`: Off, 2x, 4x or 8x, only the levels your GPU takes) is in **Game Settings > Video Settings**, after
 Resolution Scale (it was on this page until 2026-12-11). It builds the next map's renderer with the level you chose, so its value
@@ -317,7 +323,7 @@ window's. It is `performance_mode` in `config.ini` and the launcher's game setti
 
 - **Lighting & Shadows** holds Dynamic Lighting, Dynamic Shadows, Sun Temperature, Street Lamps, Lamp Brightness, Lamp Temperature and Light Bloom.
   - Dynamic Lighting lights the scene from the active sun and sky. Turn it on to see Sun Temperature on terrain with baked lightmaps.
-  - Street Lamps can be Auto, On or Off. Auto turns them on under a dark custom sky. Lamp Brightness sets their output and Lamp Temperature sets their colour, including the glow. Hold A on Lamp Temperature to pick any colour for every lamp instead (the Lamp Editor's colour page: Apply keeps it, Use Kelvin goes back to the Kelvin, Cancel leaves it as it was); the row then reads Custom Colour, and left/right go back to the Kelvin steps. The colour is saved beside the Kelvin as `lamp_colour_hue`, `lamp_colour_saturation` and `lamp_colour_value` (a hue below 0, or none saved, uses the Kelvin). Light Bloom controls the halos around lamps and neon markers.
+  - Street Lamps can be Auto, On or Off. Auto lights them at dusk and at night: under a custom sky, once Sky Brightness makes it dark. A sky picture as bright as a day's (all the shipped ones but Red Night, whose picture is dark itself) leaves them off down to two steps below automatic (60 % on the row), brings them on at three (50 %) and lights them fully from four (40 %); under the game's own sky they stay off. Painted lamp bulbs follow the same setting. The shipped night looks (Moonlit Night, Red Night, Driiftys Look) use Auto too. Lamp Brightness sets their output and Lamp Temperature sets their colour, including the glow. Hold A on Lamp Temperature to pick any colour for every lamp instead (the Lamp Editor's colour page: Apply keeps it, Use Kelvin goes back to the Kelvin, Cancel leaves it as it was); the row then reads Custom Colour, and left/right go back to the Kelvin steps. The colour is saved beside the Kelvin as `lamp_colour_hue`, `lamp_colour_saturation` and `lamp_colour_value` (a hue below 0, or none saved, uses the Kelvin). Light Bloom controls the halos around lamps and neon markers.
   - Both temperatures go from 2000 K to 12000 K in 500 K steps and offer the original colour as Default. [Colour temperature approximation](https://tannerhelland.com/2012/09/18/convert-temperature-rgb-algorithm-code.html)
 - **Sky & Fog** holds Sky, Sky Lighting, Sky Rotation, Sky Brightness and Fog (the weather is its own mod since 2026-12-05: [Weather](#weather)).
   - Sky lists Retail and the panoramas you imported. It accepts `.hdr` and scanline `.exr` with no compression or RLE, ZIP, ZIPS, PIZ, DWAA or DWAB. The game shrinks panoramas over 8192 x 4096 while loading. A file it cannot read falls back to the retail sky, says why in a popup and logs `HOST_SKY ... could not be read`.
@@ -354,7 +360,15 @@ window's. It is `performance_mode` in `config.ini` and the launcher's game setti
     - **Live** reflects nearby scenery in water and other reflective surfaces. Ripples follow spillways and waterfalls. The two closest visible water levels can show mirrored scenery, while steep and distant water use the live environment cube. Water remains visible when surrounding scenery switches to low detail.
     - **Baked Cube Maps** draws nothing extra each frame: glass, shiny props and wet ground show pictures of the map taken ahead of time, relit by the light now, where the map has them (otherwise the game's own cube maps). The water is the game's own.
     - **Game Cube Maps** is for slower computers: the game's own cube maps everywhere, and in rain the wet ground reflects the sky alone instead of the scene. The water is the game's own.
-  - **Foliage Season** recolours retail foliage with Original, Spring, Summer, Autumn, Winter or Cherry Blossom palettes (Cherry Blossom: pale-to-mid pink canopies that vary from tree to tree; trunks keep their colour). Winter gives foliage a muted colour. The same trees and leaf animation carry through each season.
+  - **Foliage Season** changes the trees, bushes and hedges on Skate 1, 2 and 3 and Skate It maps (custom maps keep their own):
+    - **Original**: the game's own plants.
+    - **Spring**: fresh, light yellow-green leaves.
+    - **Summer**: deep, full green.
+    - **Autumn**: gold, orange and red leaves that vary from tree to tree. Pines, palms and most hedges stay green.
+    - **Winter**: snow lies on the upper side of leaves and branches and on one side of the trunks, over withered leaves and dark pines. It does not need snowy weather, and it works together with it. The ground stays as it is unless the Weather mod's snow is on.
+    - **Cherry Blossom**: pale-to-mid pink canopies that vary from tree to tree (Skate 2 and 3 maps).
+
+    Trunks keep their colour, the leaves keep moving, and no season takes the leaves off the trees.
   - **Subsurface Skin** softens the transitions from light to shadow on skin. Thin edges such as ears and fingers pick up a reddish tint from backlighting.
   - **Neon signs** keep their glow at night: the retail lit signs (every `incandescent` material: neon, backlit signs, the stadium
     ticker, video screens) are drawn at their own brightness whatever the sky, and the neon tubes of the two sign pages drawn as
@@ -364,7 +378,8 @@ window's. It is `performance_mode` in `config.ini` and the launcher's game setti
 - **Presets** starts with **Save New Preset**. Give the current look a name to add it to the saved list. Choose a saved name and press A on **Load Preset** to restore it. Presets store the sky, lighting, shadows, fog, bloom, foliage, water and enhancement settings. Saved fixtures and painted glow stay in the district. Presets that use an imported sky need that sky to stay in the profile.
 
 **Street lamp lists.** Since 2026-11-30 the game no longer finds street lamps by their shape: a map has only the lights its
-list, its custom-map lights or your painted bulbs give it (the Skate 1 and Skate 2 maps have no list, so no lamps). A list gives
+list, its custom-map lights or your painted bulbs give it (the Skate 1 map has no list; the Skate 2 map's list has only the lights
+of the downtown theatre's signs). A list gives
 one district its lights. The lists that come with the game are in `modding/data/lamps/<District>.txt` and are compiled into the exe;
 your own list in `local/mod-data/graphics-overhaul/lamps/` wins over them. One light per line:
 
@@ -983,6 +998,12 @@ unsigned one is refused. A checkout's game reads `plugins` beside the exe (the b
     info.json ("type": "plugin"), thumb.png
     mod/plugin.dll, mod/plugin.dll.sig   the code and its signature
     mod/...                               the plugin's own files
+
+## Tournaments (`tournaments`, Tournaments.sce)
+
+For whoever hosts one, a plugin (above): with `Tournaments.sce` installed and Game Settings > Mods > Tournaments on (as it comes), Host
+Actions has "Start a Tournament" in your own online game, on a server with tournaments. Everyone else needs no mod: they join, play, comment
+and watch. The pack only shows it, the code is the game's (`research/ONLINE.md` "Tournaments").
 
 ## First Person Bhop (`first-person-bhop`, Bhop.sce)
 

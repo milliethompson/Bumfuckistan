@@ -164,6 +164,7 @@ struct DebugViewerOptions {
     float skater_scale = 1.f;
     bool include_surfaceless = false;
     bool validation = false, vsync = true;
+    render::HdrSettings hdr{}; // ==== hdr ==== off unless the host asks (render/hdr.hpp)
     // HOST (loading times): a renderer this viewer creates starts compiling the map pipelines at once (VulkanRenderer::Options::
     // prepare_map_pipelines): the loading screen's placeholder renderer, kept for every later scene, has them ready for the first map.
     bool prepare_map_pipelines = true;
@@ -179,6 +180,7 @@ struct DebugViewerOptions {
     render::RenderResolution resolution{};
     std::uint32_t msaa_samples = 1; // scene MSAA (1 = off), clamped to the device
     float max_anisotropy = 0.f;     // map textures' anisotropic filtering (0 = the renderer's 8x; --anisotropy)
+    render::VulkanMode vulkan = render::VulkanMode::automatic; // ==== vulkan 1.2 ==== (render/vulkan_mode.hpp; config.ini vulkan)
     render::UpscaleFilter upscale = render::UpscaleFilter::bicubic; // internal image -> larger window
     render::ColourMode colour = render::ColourMode::shaded;
     render::WireMode wire = render::WireMode::off;
@@ -419,6 +421,9 @@ public:
     // Presentation bounds only (e.g. placing the CAS preview on its set floor).
     std::optional<float> character_pose_min_y(const std::vector<render::Mat4>&) const;
     std::optional<float> board_pose_min_y(const render::TransformSnapshot&) const;
+    // The player's board's seven bodies (0..3 wheels, 4 / 5 trucks, 6 deck) as they are drawn for these bodies, without the deck's
+    // wobble: bind space -> world. None without a board or with a body missing.
+    std::optional<std::array<render::Mat4, 7>> board_body_poses(const render::TransformSnapshot&) const;
     // Diagnostic (deck viewer --foot-ik-trace): the drawn shoes against the drawn deck. Per shoe (left, right), the smallest height
     // in metres of its ankle-weighted and toe-weighted vertices over the deck's top surface below them; 9 = not over the deck.
     std::optional<std::array<std::array<float, 2>, 2>> sole_deck_gaps(const std::vector<render::Mat4>&, const render::TransformSnapshot&) const;
@@ -546,6 +551,9 @@ public:
     // ==== vsync switch ==== the renderer's present mode from the next frame on (VulkanRenderer::set_vsync).
     void set_vsync(bool on);
     bool vsync() const;
+    // ==== hdr ==== (VulkanRenderer::set_hdr / hdr_state)
+    void set_hdr(const render::HdrSettings&, bool test_squares = false);
+    render::HdrState hdr_state() const;
     // ==== resolution ==== (Video Settings > Resolution / Resolution Scale) the size the game draws at from the next frame on, kept for
     // the next maps' renderers too; and the window's own size (0 x 0 before the first swapchain).
     void set_render_resolution(const render::RenderResolution&);
