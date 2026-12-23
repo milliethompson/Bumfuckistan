@@ -22,6 +22,16 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+MOTORIZED + TEST DIFFICULTIES KEPT (2026-12-23, branch main; user: "keep motorized and test, motorized and test are awesome
+difficulties, this is why i made bumfuckistan. to readd the features everybaldore loves").
+- Reverts upstream 253cb4ff ("No Motorized difficulty: retail's number 3 is Easy") on top of the 160-commit merge dbd747ee: difficulty
+  3 is Motorized again (its own physics params, not Easy's) and 4 is Test, across deck_lab.cpp, graph_skater.hpp, surfaces.hpp,
+  air_reckoning.hpp, grind_state.cpp, wipeout_owner.hpp, save_hooks.cpp, startup_preview.cpp and the pause_submenus.cpp lists.
+  The fork's labels re-applied on top (e4d535fb): "#Test" literal and the "#Motorized board physics: increased power, speed and pop.
+  No assists." / "#Developer test mode. Physics tuning may be unstable." descriptions. --physics-mode motorized|test CLI intact.
+  NOTE: this deliberately defies upstream's retail-parity correction — Bumfuckistan keeps the difficulties everybaldore loves.
+- Checked: build + ctest recorded below. NOT checked: in game; a full all-targets build.
+- State: pushed to origin main with the merge.
 UPSTREAM MERGE: 160 COMMITS + MOTORIZED/TEST KEPT (2026-12-23, branch main; user: "160 whole ass commits... merge, compile and push all
   160 whilst somehow keeping my changes from being lost", then "keep motorized and test, motorized and test are awesome difficulties,
   this is why i made bumfuckistan").

@@ -84,7 +84,7 @@ def test_game_tab_and_developer_tab_split_the_file(qtbot, tmp_path: Path) -> Non
     for panel in (game, dev):
         qtbot.addWidget(panel); panel.set_file(path)
     # verbose_log: an older file gets the Verbose logging switch among the game's own settings (GAME_KEYS_ADDED): Settings > Game
-    assert _keys(game) == {"max_fps", "online_speed", "hdr", "hdr_white", "exposure_ev", "button_prompts", "verbose_log", "vulkan"}
+    assert _keys(game) == {"max_fps", "online_speed", "hdr", "hdr_white", "exposure_ev", "button_prompts", "verbose_log", "vulkan", "living_world", "ce_billboard_tall.png", "ce_billboard_wide.png"}  # + the fork's living_world and billboard keys
     # gpu_limit_on: an older [dev] section gets the GPU limit switch added (game_settings_panel.DEV_KEYS_ADDED)
     assert _keys(dev) == {"speed_wobble_strength", "input_delay_ms", "gpu_limit_on"}
     assert "max_fps = 300\n# Verbose logging" in path.read_text(encoding="utf-8") and path.read_text(encoding="utf-8").count("verbose_log") == 1
@@ -105,7 +105,7 @@ def test_config_only_keys_have_no_switch(qtbot, tmp_path: Path) -> None:
     assert GameSettings(path).load().find("", "road_camera").value == "off"
     game = GameSettingsPanel()
     qtbot.addWidget(game); game.set_file(path)
-    assert _keys(game) == {"max_fps", "online_speed", "hdr", "hdr_white", "exposure_ev", "button_prompts", "verbose_log", "vulkan"}  # (verbose_log: added to an older file, GAME_KEYS_ADDED)
+    assert _keys(game) == {"max_fps", "online_speed", "hdr", "hdr_white", "exposure_ev", "button_prompts", "verbose_log", "vulkan", "living_world", "ce_billboard_tall.png", "ce_billboard_wide.png"}  # + the fork's living_world and billboard keys  # (verbose_log: added to an older file, GAME_KEYS_ADDED)
 
 
 def test_vulkan_version_is_a_choice(qtbot, tmp_path: Path) -> None:
