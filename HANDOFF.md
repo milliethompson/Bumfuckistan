@@ -22,6 +22,39 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+UPSTREAM MERGE: RTX 50 DEVICE-LOST SAFETY NET + NONUNIFORM TEXTURE MARKS (2026-12-23, branch main; user: "yet another commit has hit
+  s3ce", then the 30-minute upstream watcher request).
+- Merged upstream/main 9335c0ad (A graphics card lost right after the shader switch: the next start stays on the base set; texture
+  reads marked non-uniform — render/map_set_guard.hpp, render/spirv_nonuniform.hpp, vk_renderer.cpp, research/SHADER_LEAN.md
+  section 35). Only HANDOFF.md conflicted (resolved newest-first); vk_renderer.cpp auto-merged clean (the fork has never touched
+  the renderer). Upstream's own entry notes the cause is NOT proven and neither change is a confirmed fix on real RTX 50 hardware.
+- Checked: skate3_deck_viewer + the rendering test target built clean from the merged tree; ctest rendering_scene plus the usual
+  set (puppet_board / challenge_packs / party_play_setup_units / full_character / no_new_private_reads). Main exe deployed to the
+  test folder as "merge-rtx50-guard-nonuniform". NOT checked: a full all-targets build; in game; anything on a real RTX 50 card.
+- State: merge commit + this entry pushed to origin main. The 30-minute upstream watcher (cron loop 0195864d) is active from here.
+RTX 50 CARDS LOST RIGHT AFTER THE SHADER SWITCH: A SAFETY NET, AND TEXTURE READS MARKED AS VULKAN WANTS (2026-12-23, branch
+  `claude/sharp-torvalds-6ce5e0`, side session of Core: S3CE; user: "look into this a good friend of mine has updated his game and he
+  says 'even after i reset everything up i still get this. it flashes both my screens black then everything on my desktop goes blank'").
+  research/SHADER_LEAN.md section 35.
+- Two testers on playtest 563566 (RTX 5070 driver 621.24, RTX 5060 driver 621.1) lose the card (VkResult -4). The full log: the base set draws
+  fine, two or three frames after `MAP_VARIANT using off=0xb6380139` the card is gone. CAUSE NOT PROVEN.
+- First suspect: 563566 holds renderer work that is not on GitHub ("slim" world and skater pipelines, 24 pipelines a set where main has 16;
+  linked from another PC's tree on 2026-12-22). They exist only in a compiled set and draw most of the crash frame. Whoever has
+  that code: please push it or hand it over. Not the lamp volume (not in that set, not drawn by day).
+- Fixed on the way, a real mistake in every build so far: no texture read of the map shaders carried the NonUniform mark Vulkan asks for.
+  Harmless on a 3070; RTX 50 cards take texture handles another way. Marked now for every shader the game loads
+  (render/spirv_nonuniform.hpp; `SKATE3_NONUNIFORM_MARKS=0`: as before). The shaders compile once more after this update.
+- Safety net (render/map_set_guard.hpp): a card lost within 5 s of the switch to a compiled set keeps the next starts on the base set with
+  that card, driver and build, and the log says so. Deleting local/cache/map-set-lost.txt tries again.
+- For the tester now, no new build: `SKATE3_MAP_VARIANTS=0` plays on the base set; then `SKATE3_LEAN_WORLD=0` alone tells whether the slim
+  pipelines are it; `SKATE3_GPU_CHECKPOINTS=1` names the pass; Windows' `nvlddmkm` events name the fault. All read by 563566 (checked).
+- Checked on a scratch copy of 563566 (RTX 3070, the tester's settings, the same set): no crash, spirv-val clean, `--validation` with
+  synchronization and GPU-assisted checks found nothing that explains it (one old finding: the reflection cube, bound but not read).
+- Checked here: build/game Release clean; ctest -E world_query_candidate all passed on the merged tree (`rendering_scene`: the marks and the
+  guard's file). Marks off against on in one exe: the same picture, no measurable GPU time. A pretended loss (`SKATE3_TEST_DEVICE_LOST=1`)
+  ends the run as the tester's did; the next start stays on the base set, says so and exits clean.
+- NOT checked: anything on an RTX 50 card, so neither change is a confirmed fix. A real lost card (only a pretended one).
+- State: pushed to main.
 UPSTREAM MERGE: CHALLENGE PACK ROUND STARTS REVERTED UPSTREAM (2026-12-23, branch main; user: "apparently theres yet another commit
   to s3ce that u have to merge").
 - Merged upstream/main 3f8d87ee (Notes: wording) and 63a8ec0a (Revert the challenge packs' round starts, descriptions, pictures
