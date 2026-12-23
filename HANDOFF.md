@@ -67,7 +67,8 @@ FULL CHARACTER FOOT/HAND IK + FROZEN FINGERS FIXED (2026-12-23, branch main, dep
   literal. The IK targets are the game skeleton's posed joints, so a stock-proportioned character is a no-op;
   very short limbs clamp to full stretch. No hand-IK blend by grab state (always on when enabled) — toggle exists if a creator
   dislikes it.
-- State: ALL uncommitted (merge commit 8685425a is local on main, not pushed; the IK work is working-tree only). Files:
+- State: committed as edc06553 and pushed to origin main together with the upstream merge 8685425a. The two
+  skate 3 files/*/README.txt deletions stay uncommitted (the user's choice). Files:
   assets/{include/skate3/assets/{full_character.hpp,skater_model.hpp},src/{full_character.cpp,skater_model.cpp,cas_part_geometry.cpp,
   custom_cosmetics.cpp},tests/full_character_tests.cpp}, tools/deck_viewer/{main.cpp,full_character_skater.hpp,cas_live_skater.hpp},
   tools/blender/skate3_cosmetic_tools/{props.py,panels.py,operators.py,character.py,tests_headless.py}.
