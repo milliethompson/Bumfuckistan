@@ -22,6 +22,19 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+UPSTREAM MERGE: CHALLENGE PACK ROUND STARTS REVERTED UPSTREAM (2026-12-23, branch main; user: "apparently theres yet another commit
+  to s3ce that u have to merge").
+- Merged upstream/main 3f8d87ee (Notes: wording) and 63a8ec0a (Revert the challenge packs' round starts, descriptions, pictures
+  and world texts — upstream reverted 918c34ff and fd9e0ddb; the pack format and online keys are as before them). Only HANDOFF.md
+  conflicted (resolved newest-first, both entry sets kept); main.cpp and pause_menu_host.hpp auto-merged clean.
+- Checked: skate3_deck_viewer + skate3_challenge_packs_tests built clean from the merged tree; ctest puppet_board /
+  challenge_packs / party_play_setup_units / full_character / no_new_private_reads; launcher tests/test_challenges.py. Main exe
+  deployed to the test folder as "merge-challenge-packs-revert". NOT checked: a full all-targets build; in game.
+- State: merge commit + this entry pushed to origin main.
+CHALLENGE PACKS: ROUND STARTS, DESCRIPTIONS AND PICTURES TAKEN OUT AGAIN (2026-12-23, side session of Core: S3CE; user: "Take them out")
+- 918c34ff and fd9e0ddb are reverted: a pack's "starts" / "description" / "picture" / "worlds", the Challenge Maker keeping them, and the
+  hiding of pack challenges whose world is not installed (such a row is listed again in Party Play, and Start does nothing). The code, its
+  tests and what was checked: those two commits. The challenge pack format and every online key are as before them.
 UPSTREAM MERGE: CHALLENGE MAKER SAVES, LAUNCHER UPDATES ROW, ONLINE PROS' OWN BOARDS (2026-12-23, branch main; user: "aanad i just
   checked and there are new commits on the s3ce repo / merge and push").
 - Merged upstream/main fd9e0ddb (Challenge Maker: a save keeps a pack's round starts, description, picture and world texts;
