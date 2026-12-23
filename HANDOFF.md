@@ -22,6 +22,18 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+UPSTREAM MERGE: 160 COMMITS + MOTORIZED/TEST KEPT (2026-12-23, branch main; user: "160 whole ass commits... merge, compile and push all
+  160 whilst somehow keeping my changes from being lost", then "keep motorized and test, motorized and test are awesome difficulties,
+  this is why i made bumfuckistan").
+- Merge commit dbd747ee: upstream/main f91263c9..99a5d7da (160 commits, up to Online 0.3.9; tag v.0.5.1). Conflicts resolved keeping
+  the fork: cas_live_skater.hpp (both: skate3_joint_binds + read_delay_ms), game_settings_panel.py (both: living_world + vulkan),
+  HANDOFF.md (both entry sets, two regions, no duplicates), pause_submenus.cpp (upstream's side in the merge; restored below).
+  All fork code verified present post-merge (per-bone RETAIL_HANDS, 15 fc: branches, full_character_skater_cached, Custom Skaters,
+  retarget call sites, "ik" parse, character_ik_ cache, skate3_joint_binds). Backup branch backup/pre-160-merge at 53946e9a.
+- Follow-up commit (this one's sibling): reverts upstream 253cb4ff ("No Motorized difficulty: retail's number 3 is Easy", which
+  remapped difficulty 3 to Easy across 18 physics files) to keep MOTORIZED and TEST as real difficulties with the fork's labels,
+  per the user's word. Build + tests recorded in that commit's entry below.
+- NOT checked: full all-targets build; in game.
 GITHUB MAIN d2084db5 (TOURNAMENTS, VULKAN 1.2, NO MOTORIZED ...) UNDER THE ONLINE WORK BELOW (2026-12-23)
 - A three-way merge, base e94184e0: 16 files both sides had changed, both kept in each. Host Actions' lines in order: Challenge Proposals, privacy,
   Custom Physics, the lobby code, Start a Tournament (`CrossbarFacts::online_*_row()`; crossbar_tests has them all at once).
