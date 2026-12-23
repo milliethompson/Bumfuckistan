@@ -22,6 +22,51 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+UPSTREAM MERGE: CHALLENGE PACK 1-UP ROUNDS + ONLINE DECK PICTURES (2026-12-23, branch main; user: "oh shit another two commits have
+  hit the s3ce repo / merge them into bumfuckistan").
+- Merged upstream/main 3a6b2406 (Online: another player's deck keeps its picture in place — other players' boards are the stock
+  board with their pictures, CasLiveSkater::board_for_puppet) and 918c34ff (Challenge packs: a 1-Up's own round starts, a
+  description and a picture; no rows for worlds you do not have) into local main. Only HANDOFF.md conflicted (both entry sets
+  kept, upstream's first); main.cpp, cas_live_skater.hpp, pause_menu_host.hpp auto-merged clean with both sides' code verified
+  present (the fork's fc: rows / per-bone RETAIL_HANDS / ik cache condition beside upstream's board_for_puppet / challenge packs).
+- Checked: the main exe (skate3_deck_viewer: the merge's main.cpp / cas_live_skater.hpp / pause_menu_host.hpp) built clean from
+  the merged tree and is deployed to the test folder as "merge-challenge-packs-deck-pictures"; the merge-affected test targets
+  built clean and pass: puppet_board (upstream's new test), challenge_packs, party_play_setup_units, full_character (the fork's
+  IK tests), no_new_private_reads; launcher tests/test_challenges.py 9 passed. A full all-targets build was NOT finished (long
+  builds stopped; the remaining targets were not revalidated on the merged tree). NOT checked: in game (the upstream entries
+  list their own checks; the fork's full-character IK playtest stands from edc06553).
+- State: merge commit + this entry pushed to origin main.
+CHALLENGE PACKS: A 1-UP'S OWN ROUND STARTS, A DESCRIPTION AND A PICTURE; NO ROWS FOR WORLDS YOU DO NOT HAVE (2026-12-23, branch
+  `challenge-pack-rounds`, side session of Core: S3CE; user: "fully revamp the carnival pack dlc 1ups and give it a name and stuff get it
+  going"). docs/MODDING.md "Challenge packs", research/modding/CUSTOM_CHALLENGES.md "Round starts, text and pictures".
+- `"starts"`: a pack's 1-Up moves to its next start each round, as the game's own do (it played every round at one start). Better Party
+  Play's Round row picks one. Online the same; only packs with `starts` get a new online key.
+- `"description"`, `"picture"`: shown in the details panel of Party Play's map and the Online Challenge Map. `"worlds"`: the same for a
+  world's row in the Challenge Map's Locations (a DLC world with placeholder text).
+- Party Play listed a pack's challenge whose world is not installed, and Start did nothing; it is not listed now (online already did that).
+- The carnival 1-Up itself is a local .sce on the user's PC and never goes to GitHub (the DLC is an unreleased prototype).
+- Checked: full build clean on the merged tree, ctest -E world_query_candidate 268 / 268 (`challenge_packs`: the format, pictures outside
+  the pack refused, three rounds at three spots, the online key); launcher tests/test_challenges.py. Hidden games of a three-start pack on
+  a DLC world: Party Play with 2 and 4 players to the results (letters, bails, time up, equal scores, elimination, a winner), a chosen
+  round, the travel from another map; online with two clients on a local 0.3.8 server to the results, each round at its start; without the
+  DLC the challenge is listed nowhere and the hosted game is not offered. Smokey's Challenges read as before (97, same online keys).
+- NOT checked: by hand on a pad; more than two players online; the Challenge Maker neither shows nor keeps `starts`.
+- State: pushed to main.
+ANOTHER PLAYER'S DECK KEEPS ITS PICTURE IN PLACE (2026-12-23, branch `online-board-mesh`, side session of Core: S3CE; user: "sometimes online
+  if somone has a modified board the board texture can apear skewed and missplaced on there board", "when spectating").
+  research/ONLINE.md "Another player's deck keeps its picture in place".
+- Cause: your own game puts the picked deck's picture on Skate 3's stock board; the watching game put it on the picked deck's own mesh, which
+  the picture is not laid out for. So it came and went with who wore what: the 53 marquee decks (the pros' boards in Edit Skater) had grip on
+  the underside and a griptape picture stretched over both sides, a Skate 1 deck its graphic turned end for end. Other decks were right.
+- Now other players' boards are the stock board with their pictures on it, as on their own screen (`CasLiveSkater::board_for_puppet`; the PB
+  ghost's board too). Nothing on the wire changed: only the person WATCHING needs the new build.
+- Checked: build/game Release clean; ctest -E world_query_candidate 268 / 268 (new: `puppet_board`, five of six deck meshes failed it before).
+  Hidden games on a local server: owner and watcher side by side (a marquee deck with its own grip, a Skate 1 deck), one watcher with
+  six players on different boards, players changing boards, leaving and joining late; deck pictures of every shape, a GIF, grip colours and pictures.
+- NOT checked: by hand; an MP4; pack decks, wheels and trucks; LB + B on this build; the official server.
+- Open: other players' shoes lost their picture in these runs (plain white, the owner sees the stripes), with and without this fix. A pro rides
+  the stock board on other screens.
+- State: pushed to main.
 FULL CHARACTER FOOT/HAND IK + FROZEN FINGERS FIXED (2026-12-23, branch main, deployed to the test folder as "full-character-ik",
   NOT committed; user: "start working on foot/hand IK (also incase a creator wants to disable the helper hand/foot IK helpers, they
   can in like the blender full character options with an on/off toggle for it, default on)").
