@@ -22,6 +22,14 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+UPSTREAM MERGE: TRICK PACKS CLIP EVENTS (2026-12-23, branch main; user: "yet another commit hit the s3ce repo... merge, build and push
+  that one too").
+- Merge commit ffbb61bc: upstream 1bb0a5d1 (Trick Packs: a pack clip plays its own events, stock flicks keep their own tick, names in
+  fakie and switch — animation/host stock_animation.cpp, animation/input gesture.cpp/.hpp, trick_pack.hpp, input_unit_tests.cpp).
+  Auto-merged clean; no fork files touched. Upstream wrote no HANDOFF entry for it.
+- Checked: skate3_deck_viewer + skate3_anim_input_tests built clean; ctest anim_input + the usual set. Main exe deployed as
+  "merge-trick-pack-clip-events". NOT checked: full all-targets build; in game.
+- State: pushed to origin main with the 160-commit merge (dbd747ee) and the motorized/test keep (87f4e7b6) below it.
 MOTORIZED + TEST DIFFICULTIES KEPT (2026-12-23, branch main; user: "keep motorized and test, motorized and test are awesome
 difficulties, this is why i made bumfuckistan. to readd the features everybaldore loves").
 - Reverts upstream 253cb4ff ("No Motorized difficulty: retail's number 3 is Easy") on top of the 160-commit merge dbd747ee: difficulty
