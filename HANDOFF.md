@@ -22,6 +22,55 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+OTHER PLAYERS' TRUCKS TURN, EVERY BOARD'S WHEELS ROLL (2026-12-23, branch `online-board-parts`, side session of Core: S3CE; user: "the
+  trucks and wheels dont move for people online when u spectate them"). research/ONLINE.md "The other players' trucks turn".
+- Trucks: never moved before. The watching game now works each truck's tilt out from where that player's wheels are (the audio record
+  every build already sends) with Skate 3's own formula, the one the player's own board is drawn with; the wheels go with their truck.
+- Wheels: one board's measurements were read once and used for everybody, so one player on a board without wheel bones (a custom item
+  board) stopped everyone's wheels until the next map load. Each player's board is read for itself now, again when they change it.
+  With normal boards the wheels did turn before; stock wheels are plain white, so it hardly shows.
+- Nothing on the wire changed: only the person WATCHING needs the new build. A game that sends no audio record: wheels only.
+- Checked: build/game Release clean on the merged tree (origin 86bef7d3); ctest -E world_query_candidate 267 / 267 (`board_wheel_spin`: the
+  same matrices as the player's own board for the same wheels). Hidden games on a local 0.3.8 server: five different boards at once,
+  a board changed mid-session, forwards and backwards, airs, teleports, LB + B between players, a real rider spectated, a 1-Up round.
+- NOT checked: by hand; against a Rust port player; grinds close up. Not there: the trucks' compression and the landing's deck wobble.
+- State: pushed to main. The scratch fake-rider client is in the hub's side-session notes, `online-board-parts`.
+GRAPHICS OVERHAUL IN THE REPLAY EDITOR AND PARKS: SUN, GOD AND LAMP RAYS, DEPTH OF FIELD (2026-12-23, branches `go-replay-editor`, `go-parks`,
+  worktree .CLAUDE WORKSPACES\skate3-ce-gfx2, side session of local_64223dc8; user: "can u make it so the games graphics overhaul sun rays and
+  stuff show in the replay editor", then "Add them to parks"). research/modding/ATMOSPHERE.md "In the Replay Editor and skate.Park worlds".
+- Cause: the normal editor draws with Skate 3's editor post effects (ice_postfx), and four overhaul passes were left out whenever those ran:
+  Sun Rays, God Rays with the lamp shafts, Depth of Field, Ambient Occlusion. Sky, fog, lighting, shadows, lamps and season always showed; the
+  Advanced Editor and exported videos had the rays already.
+- Fix: that condition is gone (vk_renderer.cpp). So they also stay on in the other frames with those post effects: skate.Park worlds, Party Play
+  and online scenes, the zombie filter, a Hall of Meat bail's picture (the rays went out for the bail). The park editor itself has no Depth of
+  Field (ParkItems::editing: with no skater to focus on it blurred the place being built). Overhaul off: nothing changes.
+- Checked (hidden University runs, scratch settings): Golden Hour and Driiftys Look, play against the editor paused, playing, scrubbing, Free and
+  Advanced Tripod cameras, and play after leaving it; Depth of Field with 4x MSAA; Ambient Occlusion with a test exe that forced it on; a video
+  rendered with the command the editor starts; the overhaul off: 0 pixels different from before (paused). --validation: only the known 3D image
+  message. Cost: the same as in play (measured beside a running game only: ATMOSPHERE.md).
+- The Replay Editor part (84219b01, on 835b4b77): build/game Release, all targets, clean; ctest -E world_query_candidate 267 / 267. No new test: the change is one
+  condition on the GPU passes, which no test draws.
+- NOT checked: by hand; Ambient Occlusion on a real Skater XL map; the bail, zombie and Party Play frames on screen; Render Video from the editor's
+  own menu to the end (the real pad's B / Back cancels it in a hidden run too, wait_covered reads pad 0: not changed here).
+- Checked, the parks (hidden runs, Golden Hour, before the park editor's change): Industrial's shafts through its roof opening, play and the Replay
+  Editor the same (it had none before); Starter and Mega unchanged under their roofs; DownTown with Depth of Field and 4x MSAA, --validation:
+  only the known 3D image message.
+- The parks' part (0b409c42, pushed on "just push", its checks finished after): build/game Release, all targets, clean, no warnings; ctest -E
+  world_query_candidate 267 / 267; the park editor sharp with Depth of Field on; Industrial with the overhaul off: 0 pixels different from before,
+  in play and in the Replay Editor.
+- State: pushed to main.
+VERBOSE LOGGING ALSO NAMES WHAT WAS BEING DRAWN WHEN AN NVIDIA CARD IS LOST (2026-12-22, main, Core: S3CE; user: "Add it", after a
+  tester's "vkWaitForFences failed (VkResult -4)", playtest 563566, RTX 5060, driver 621.1)
+- Verbose Logging turns on the GPU markers that only SKATE3_GPU_CHECKPOINTS=1 did (vk_renderer.cpp). A lost device then ends
+  last_run.log with `GPU_CHECKPOINT` lines: the frame and the pass each stage last reached. NVIDIA only (VK_NV_device_diagnostic_checkpoints);
+  another card logs that it is missing. docs/MODDING.md, research/SHADER_LEAN.md.
+- The tester's crash: cause NOT found. The log we were given stops during the load, before the crash, with no error up to there. That
+  build already has the texture pool (e243d531) and the 1024-wide material bank (bee1e5d1). Next: the whole log, what they were
+  doing, whether it repeats, and whether it still happens with Graphics Overhaul off.
+- Checked: build/game Release clean; hidden University runs, 900 frames each: `GPU_CHECKPOINTS on` with --verbose-log, no such line
+  without, both exit 0; ctest -E world_query_candidate 267 / 267.
+- NOT checked: the lines after a real device loss (none was forced: the user was playing on this PC's card); an AMD or Intel card.
+- State: pushed to main.
 SKATE 1 PALETTE-SPLIT DRAWS FIXED (2026-12-22, branch main, deployed to the test folder, NOT committed; user: "skate 1's dem
   bonez is missing most of his legs and feet except for the upper part of his left leg" / "hes also missing a singular top
   part of his right thumb").
