@@ -149,6 +149,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "skate3/assets/skater_setups.hpp" // ==== skater setups ==== Edit Skaters > Swap Skater
 #include "skate3/render/png_writer.hpp" // ==== skater photo ==== SKATE3_PHOTO_DUMP
 #include "skate3/render/reflection_probes.hpp" // ==== baked reflections ==== SKATE3_BAKE_REFLECTIONS
+#include "skate3/render/shader_safe_mode.hpp" // ==== shader safety ==== the crash handler marks a compile that a fault ended
 #include "skate3/render/game_closing.hpp" // ==== closing ==== the window's close ends the game without hanging
 #include "skate3/anim/animation_banks.hpp"
 #include "skate3/anim/animation_frames.hpp"
@@ -26484,6 +26485,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             std::cout<<"AEMS_WHEEL_SKID summary: posts="<<wheel_skid_audio->posts()<<" releases="<<wheel_skid_audio->releases()
                      <<" pcm_active="<<wheel_skid_audio->pcm_active()<<" device_failed="<<wheel_skid_audio->output_failed()<<'\n';
         const int exit_code=render_result?*render_result:viewer.validation_messages()==0?0:5; // ==== demo render ====
+        // ==== gpu compatibility ==== an exported video is written: a shader compile still running is left to the process's end, as at a close. The
+        // Replay Editor waits for this process, and without shader libraries (AMD, Intel) a set takes minutes.
+        if(render_result&&!render_in_game)render::game_closing_requested(false);
 #if defined(SKATE3_HAS_MISSIONS)
         if(exit_code==0&&!demo_play_path)career_checkpoint.save_on_clean_exit(); // ==== demo files ==== a played demo is not the player's own session
 #endif
@@ -26893,6 +26897,8 @@ static int deck_viewer_main(int argc,char** argv){
         std::printf("\nCRASH code=0x%08lX in %s+0x%llX thread=%lu\n",crash->ExceptionRecord->ExceptionCode,name,
                     static_cast<unsigned long long>(static_cast<const char*>(at)-reinterpret_cast<const char*>(module)),GetCurrentThreadId());
         std::fflush(stdout);
+        // (not the game's own code, nor an error of its own nobody caught, 0xE06D7363: the driver, if it was compiling)
+        if(module!=GetModuleHandleW(nullptr)&&crash->ExceptionRecord->ExceptionCode!=0xE06D7363)skate3::render::mark_compile_fault();
         return EXCEPTION_CONTINUE_SEARCH;});
     FreePlaySession session;
     std::vector<std::string> arguments(argv,argv+argc);std::optional<MapTravelRequest> arrival;std::vector<std::string> saved_arguments;std::shared_ptr<void> carried_window,carried_renderer;std::unique_ptr<viewer::host::PauseMenuHost> carried_loader;
