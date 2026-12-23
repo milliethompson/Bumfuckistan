@@ -22,6 +22,31 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+UPSTREAM MERGE: CHALLENGE MAKER SAVES, LAUNCHER UPDATES ROW, ONLINE PROS' OWN BOARDS (2026-12-23, branch main; user: "aanad i just
+  checked and there are new commits on the s3ce repo / merge and push").
+- Merged upstream/main fd9e0ddb (Challenge Maker: a save keeps a pack's round starts, description, picture and world texts;
+  pictures in a pack's subfolder are found), 340bb289 (Launcher: the Updates row is no longer squashed; short pages scroll) and
+  5a840ff0 (Online: another player's pro rides his own board) into local main. Only HANDOFF.md conflicted (both entry sets kept;
+  upstream wrote an entry only for the launcher commit). main.cpp auto-merged clean with both sides verified present (the fork's
+  per-bone RETAIL_HANDS beside upstream's online_looks::Board / pro character_board).
+- Checked: skate3_deck_viewer + skate3_challenge_packs_tests + skate3_puppet_board_tests built clean from the merged tree;
+  ctest puppet_board / challenge_packs / party_play_setup_units / full_character / no_new_private_reads; launcher
+  tests/test_update_dialog.py + test_challenges.py. Main exe deployed to the test folder as "merge-pro-boards-challenge-maker".
+  NOT checked: a full all-targets build; in game.
+- State: merge commit + this entry pushed to origin main.
+LAUNCHER: THE SQUASHED UPDATES ROW; PAGES SCROLL INSTEAD OF SQUASHING (2026-12-23, branch `claude/gifted-faraday-900a99`, side
+  session; user: "when in the launcher settings the button to ubdate and its tabs are smushed").
+- Cause: Settings > Launch had no scroll area, so Qt squeezed the Updates row once the search box and the Roll back row made the tab
+  taller than the window. It, Home and Export Assets now scroll (`gui/widgets.py` `scroll_area`, asks only for the least height a page
+  needs, so Home's activity list shrinks first). "Check now" sits on the right like the other buttons, its result under it; setting rows
+  are 3 px tighter above and below, so Launch fits the default 1200 x 750 window at 100% without scrolling.
+- Checked: off-screen pictures of the Launch tab at smallest / 1200x750 / 1200x773 / maximised, 96 / 120 / 144 DPI (`QT_FONT_DPI`),
+  with and without Roll back, long status, search; Game, Developer and the other pages. New test in `tests/test_update_dialog.py`
+  (fails on the old code). Launcher tests, real Windows platform: 3 `test_wheel.py` tests fail, the same on the old code; off-screen
+  platform: they pass and `test_the_builder_fits_the_window_at_full_size` fails, also the same on the old code.
+- NOT checked: a built launcher.exe, or a real display set to 125% / 150%. Open (not this bug): at 125% and up in the smallest window
+  the sidebar's buttons cover part of the logo, and some Home and Cosmetic Builder texts are cut off sideways.
+- State: pushed to main; players get it with the next launcher build.
 UPSTREAM MERGE: CHALLENGE PACK 1-UP ROUNDS + ONLINE DECK PICTURES (2026-12-23, branch main; user: "oh shit another two commits have
   hit the s3ce repo / merge them into bumfuckistan").
 - Merged upstream/main 3a6b2406 (Online: another player's deck keeps its picture in place — other players' boards are the stock
@@ -50,7 +75,11 @@ CHALLENGE PACKS: A 1-UP'S OWN ROUND STARTS, A DESCRIPTION AND A PICTURE; NO ROWS
   a DLC world: Party Play with 2 and 4 players to the results (letters, bails, time up, equal scores, elimination, a winner), a chosen
   round, the travel from another map; online with two clients on a local 0.3.8 server to the results, each round at its start; without the
   DLC the challenge is listed nowhere and the hosted game is not offered. Smokey's Challenges read as before (97, same online keys).
-- NOT checked: by hand on a pad; more than two players online; the Challenge Maker neither shows nor keeps `starts`.
+- NOT checked: by hand on a pad; more than two players online.
+- The Challenge Maker keeps `starts`, `description`, `picture` and `worlds` when it saves or packs a challenge (it dropped them), and Pack as
+  .sce takes the picture files along. Fixed with it: a picture in a subfolder of the pack ("art/one.jpg") was not found in the game.
+  Checked: ctest -E world_query_candidate 268 / 268; a hidden run on Black Box Park: a made-up three-start challenge opened in the editor,
+  its time changed, saved and packed: only the time differs in the file, the .sce has the picture and passes the launcher's check.
 - State: pushed to main.
 ANOTHER PLAYER'S DECK KEEPS ITS PICTURE IN PLACE (2026-12-23, branch `online-board-mesh`, side session of Core: S3CE; user: "sometimes online
   if somone has a modified board the board texture can apear skewed and missplaced on there board", "when spectating").
@@ -64,8 +93,10 @@ ANOTHER PLAYER'S DECK KEEPS ITS PICTURE IN PLACE (2026-12-23, branch `online-boa
   Hidden games on a local server: owner and watcher side by side (a marquee deck with its own grip, a Skate 1 deck), one watcher with
   six players on different boards, players changing boards, leaving and joining late; deck pictures of every shape, a GIF, grip colours and pictures.
 - NOT checked: by hand; an MP4; pack decks, wheels and trucks; LB + B on this build; the official server.
-- Open: other players' shoes lost their picture in these runs (plain white, the owner sees the stripes), with and without this fix. A pro rides
-  the stock board on other screens.
+- Pros (branch `online-pro-board`, user: "Yes, add it"): another player's pro rides his own board, not the stock one; so does one with the same look as
+  yours (the same pro, the same created skater), which the game never built before. Checked: ctest 268 / 268, a hidden
+  game with six scratch riders (four pros, swaps between pro, created and stock). NOT checked: by hand; two real games with a pro.
+- Open: other players' shoes lost their picture in these runs (plain white, the owner sees the stripes), with and without this fix.
 - State: pushed to main.
 FULL CHARACTER FOOT/HAND IK + FROZEN FINGERS FIXED (2026-12-23, branch main, deployed to the test folder as "full-character-ik",
   NOT committed; user: "start working on foot/hand IK (also incase a creator wants to disable the helper hand/foot IK helpers, they
