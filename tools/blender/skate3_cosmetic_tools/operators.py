@@ -192,7 +192,7 @@ class S3COS_OT_export_character(bpy.types.Operator, ExportHelper):
         lines = []
         try:
             entry = character.export_character(arm, c.name or "My Character", character_id(context), self.filepath, author=p.author,
-                                               version=p.version, description=p.description, pictures=p.pictures, report=lines.append)
+                                               version=p.version, description=p.description, pictures=p.pictures, ik=c.ik, report=lines.append)
         except Exception as e:  # (a problem with the character: said, nothing written)
             self.report({"ERROR"}, str(e))
             return {"CANCELLED"}

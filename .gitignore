@@ -42,3 +42,6 @@ __pycache__/
 
 # Delivery staging from other sessions (built exes carry the derived online secret; never commit).
 /share/
+
+# Agent-local scratch (Vibe session files; never commit).
+/.vibe/

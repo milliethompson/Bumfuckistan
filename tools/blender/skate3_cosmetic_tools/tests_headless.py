@@ -121,7 +121,7 @@ def character_test(out_dir):
     e = info["cosmetic_data"][0]
     check(info["type"] == "cosmetics_texture" and info["name"] == "Test Robot" and len(info["cosmetic_data"]) == 1, "info.json is a one-entry cosmetics pack")
     check(e == {"id": "test_robot", "name": "Test Robot", "character": True, "gender": "female", "mesh_file": "test_robot.glb",
-                "thumbnail": "test_robot_thumb.png"}, "the entry is the game's format (%s)" % e)
+                "ik": True, "thumbnail": "test_robot_thumb.png"}, "the entry is the game's format (%s)" % e)
     check({"info.json", "mod/test_robot.glb", "mod/test_robot_thumb.png"} <= names, "the pack holds the glb and its picture (%s)" % sorted(names))
     data = z.read("mod/test_robot.glb")
     g = glb_json(data)

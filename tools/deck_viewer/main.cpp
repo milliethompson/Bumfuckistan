@@ -100,6 +100,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "skate2_skater.hpp" // ==== online ==== a Skate 2 player's skater from Skate 2's own data
 #include "skate2_marquee_skater.hpp" // ==== Free Play characters ==== Skate 2's marquee roster in the free play picker
 #include "skate1_marquee_skater.hpp" // ==== Free Play characters ==== Skate 1's marquee roster in the free play picker
+#include "full_character_skater.hpp" // ==== Free Play characters ==== full characters (cosmetics pack glbs) in the free play picker
 #include "skate2_look_out.hpp" // ==== online ==== this game's skater as a Skate 2 game's character
 #include "skate3/assets/save_cac_recipe.hpp" // ==== online ==== the SKATE3_ONLINE_LOOK_DRESS test aid's recipe rebuild
 #include <deque>
@@ -2045,6 +2046,31 @@ static const std::unordered_map<std::string,std::array<float,16>>* skate3_male_b
     }
     return binds.empty()?nullptr:&binds;
 }
+// ==== Free Play characters ==== the game's default skater model on disk, for a full character's reference skeleton when the CAS
+// system is not up yet (the picker's worker can run before CAS opens; cas_live_skater::full_character_skeleton). Male only:
+// local/cache/skaters/default.s3skater is the default skater the game builds itself from SavedRecipeFallbackMale.bin (the same
+// source parts as the CAS reference), the private/skater-* are a checkout's converted skaters. Female has no disk default, so a
+// female character needs the CAS reference. nullptr (logged) when no model with a retail skin is readable yet.
+static std::shared_ptr<const assets::SkaterModel> default_skater_model_from_disk(bool female){
+    if(female)return nullptr;
+    static std::mutex mutex;static std::shared_ptr<const assets::SkaterModel> model;static bool tried=false;
+    std::lock_guard lock(mutex);
+    if(!tried){
+        tried=true;
+        for(const char* candidate:{"local/cache/skaters/default.s3skater","private/skater-skinned.s3skater","private/skater-fingers.s3skater"}){
+            std::error_code ec;
+            if(!skate3::io::exists(candidate,ec))continue;
+            try{
+                auto loaded=std::make_shared<const assets::SkaterModel>(assets::load_skater_model(candidate));
+                if(!loaded->skin)continue;
+                model=std::move(loaded);
+                std::cout<<"FULL_CHARACTER reference skeleton from "<<candidate<<": "<<model->skin->joint_names.size()<<" joints\n";
+                break;
+            }catch(const std::exception& e){std::cout<<"FULL_CHARACTER reference "<<candidate<<" unreadable: "<<e.what()<<'\n';}
+        }
+    }
+    return model;
+}
 // ==== retail direct ==== TU3's new-player skater, miscload.big data/cacrecipes/SavedRecipeFallbackMale.bin (the recipe the old
 // default-skater export and tools/retail_board_export.py read), as Create-A-Skater profile text (CasSession::record_text, as a saved
 // skater). nullopt (logged) without the game data or the part database.
@@ -2245,6 +2271,20 @@ static std::filesystem::path marquee_character(const std::filesystem::path& bund
         std::cout<<"SKATE1_MARQUEE "<<bundle.string()<<" not built (no Skate 1 data or recipe unreadable)\n";
         return bundle;
     }
+    // ==== Free Play characters ==== a full character (the picker's "fc:" prefix): build/cache from the pack's glb
+    // (full_character_skater.hpp). The reference skeleton is the game's default skater of the character's gender: from the CAS
+    // system when it is up, else the default skater model on disk (male only; female needs the CAS reference).
+    if(folder=="full_characters") {
+        const auto id=assets::parse_full_character(bundle.stem().string());
+        if(!id){std::cout<<"FULL_CHARACTER "<<bundle.string()<<": not a character id\n";return bundle;}
+        const auto reference=[&](bool female)->std::shared_ptr<const assets::SkaterModel>{
+            if(open_cas_live(game_big_dir)&&cas_live_skater().ready())return cas_live_skater().full_character_skeleton(female);
+            return default_skater_model_from_disk(female);
+        };
+        if(const auto built=viewer::host::full_character_skater_cached(*id,reference))return *built;
+        std::cout<<"FULL_CHARACTER "<<bundle.string()<<" not built (not installed, no reference or unreadable glb)\n";
+        return bundle;
+    }
     if(folder!="pros_f"&&folder!="pros")return bundle;
     if(const auto built=marquee_recipe_model(bundle.stem().string(),game_big_dir,banks))return *built;
     std::cout<<"MARQUEE_SKATER "<<bundle.string()<<" (converted) plays\n";
@@ -2295,6 +2335,9 @@ static std::filesystem::path freeplay_row_model(const std::string& recipe,const 
     if(recipe.starts_with("s2:"))return std::filesystem::path("private/cas/skate2_marquee")/(recipe.substr(3)+".s3skater");
     // ==== Free Play characters ==== a Skate 1 marquee skater (the picker's "s1:" prefix): same pattern via skate1_marquee_skater.hpp.
     if(recipe.starts_with("s1:"))return std::filesystem::path("private/cas/skate1_marquee")/(recipe.substr(3)+".s3skater");
+    // ==== Free Play characters ==== a full character (the picker's "fc:" prefix): his cached build path (full_character_skater.hpp
+    // builds it from the pack's glb on first use, marquee_character() routes it).
+    if(recipe.starts_with("fc:"))return std::filesystem::path("private/cas/full_characters")/(recipe.substr(3)+".s3skater");
     const auto pros_f=std::filesystem::path("private/npcs/pros_f")/(recipe+".s3skater"),pros=std::filesystem::path("private/npcs/pros")/(recipe+".s3skater");
     return !skate3::io::exists(pros_f)&&skate3::io::exists(pros)?pros:pros_f;
 }
@@ -2308,6 +2351,8 @@ static bool freeplay_model_available(const std::filesystem::path& model,const st
     if(folder=="skate2_marquee")return viewer::host::skate2_marquee_recipe_available(model.stem().string());
     // ==== Free Play characters ==== a Skate 1 marquee skater: available when his .recipe is in Skate 1's marquee.big
     if(folder=="skate1_marquee")return viewer::host::skate1_marquee_recipe_available(model.stem().string());
+    // ==== Free Play characters ==== a full character: available while his pack is installed (his id registers when the packs load)
+    if(folder=="full_characters"){const auto id=assets::parse_full_character(model.stem().string());return id&&assets::full_character(*id).has_value();}
     if(folder!="pros_f"&&folder!="pros")return false;
     static std::filesystem::path opened_from;static std::unique_ptr<assets::BigArchive> marquee;
     const auto big=marquee_big_path(game_big_dir);
@@ -8570,8 +8615,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             const float d=difference(predicted,actual);bind_worst=std::max(bind_worst,d);
                             if(hands_trace)std::cout<<"HANDS_BIND finger "<<graph->hand_bone_names(side)[b]<<' '<<d<<" (translation "<<predicted[12]-actual[12]<<' '<<predicted[13]-actual[13]<<' '<<predicted[14]-actual[14]<<")\n";}
                     }
-                    retail_hands_ready=mapped==graph->hand_bone_names(0).size()+graph->hand_bone_names(1).size()&&render_left_hand_bone>=0&&render_right_hand_bone>=0;
-                    std::cout<<"RETAIL_HANDS "<<(retail_hands_ready?"":"unavailable: ")<<mapped<<"/34 hand bones on skin joints; TU3 blend-pose streams (82593318) drive the SkaterLeftHand / SkaterRightHand POSES"
+                    // Per bone (user 2026-12-22): a character missing a finger bone (a two-bone thumb, no InHand helpers) still
+                    // animates the fingers it has - the bank hierarchy composes whole, only the skin write is per mapped bone.
+                    // The retail skeleton maps all of them, as before.
+                    const std::size_t hand_total=graph->hand_bone_names(0).size()+graph->hand_bone_names(1).size();
+                    retail_hands_ready=mapped>0&&render_left_hand_bone>=0&&render_right_hand_bone>=0;
+                    std::cout<<"RETAIL_HANDS "<<(retail_hands_ready?"":"unavailable: ")<<mapped<<'/'<<hand_total<<" hand bones on skin joints"
+                             <<(mapped==hand_total?"":" (the unmapped stay at rest: this skeleton has no such bone)")
+                             <<"; TU3 blend-pose streams (82593318) drive the SkaterLeftHand / SkaterRightHand POSES"
                              <<"; RX2 binds vs stock rest: body "<<body_worst<<", fingers "<<bind_worst<<"\n";
                 }
             }
@@ -26636,7 +26687,7 @@ static int deck_viewer_main(int argc,char** argv){
             const auto glb=online_items::assemble_character(got.front(),parts);
             const auto skeleton=cas_live_skater().full_character_skeleton(got.front().location=="female");
             const auto received=assets::build_full_character(glb,*skeleton,got.front().name);
-            const auto own=assets::build_full_character(assets::read_full_character_glb(c->mesh),*skeleton,c->name);
+            const auto own=assets::build_full_character(assets::read_full_character_glb(c->mesh),*skeleton,c->name,c->ik);
             std::cout<<"CHARACTER_ONLINE "<<made->size()<<" items, "<<bytes<<" bytes; received "<<received.model.vertices.size()<<" vertices, "
                      <<received.model.indices.size()/3<<" triangles, "<<received.driven<<" game bones ("<<received.moved<<" moved), "<<received.extra
                      <<" added; this game's own "<<own.model.vertices.size()<<" vertices, "<<own.model.indices.size()/3<<" triangles, "<<own.driven<<" game bones, "<<own.extra<<" added\n";

@@ -1063,19 +1063,20 @@ private:
             std::shared_ptr<const assets::FullCharacterBuild> built;
             {
                 std::lock_guard lock(cache_mutex_);
-                if (character_built_ && character_id_ == c->id && character_time_ == time) built = character_built_;
+                if (character_built_ && character_id_ == c->id && character_time_ == time && character_ik_ == c->ik) built = character_built_;
             }
             if (!built) {
                 const auto began = std::chrono::steady_clock::now();
                 const auto glb = assets::read_full_character_glb(c->mesh);
                 const auto reference = character_reference(c->female);
-                built = std::make_shared<const assets::FullCharacterBuild>(assets::build_full_character(glb, *reference, c->name));
+                built = std::make_shared<const assets::FullCharacterBuild>(assets::build_full_character(glb, *reference, c->name, c->ik));
                 std::cout << "FULL_CHARACTER \"" << c->name << "\" built in "
                           << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() << " ms\n";
                 std::lock_guard lock(cache_mutex_);
                 character_built_ = built;
                 character_id_ = c->id;
                 character_time_ = time;
+                character_ik_ = c->ik;
             }
             Built out{built->model, built->maps, r.key, r.revision};
             if (remember) { // nothing for morphed() / retinted(): a change rebuilds (from the cache above)
@@ -1633,6 +1634,7 @@ private:
     std::shared_ptr<const assets::FullCharacterBuild> character_built_;
     std::uint64_t character_id_ = 0;
     std::filesystem::file_time_type character_time_{};
+    bool character_ik_ = true;
     std::map<std::uint64_t, std::shared_ptr<const assets::SkateTexture>> textures_;
     std::map<std::string, std::shared_ptr<const assets::CasPartMaterial>> materials_;
     // ==== skater setups ==== (trim_caches) the build each entry was last used by, the latest build's number, the builds running

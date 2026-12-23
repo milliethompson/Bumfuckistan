@@ -54,6 +54,8 @@ class S3_ItemSettings(bpy.types.PropertyGroup):
 class S3_CharacterSettings(bpy.types.PropertyGroup):
     name: StringProperty(name="Name", default="My Character", description="The character's name in the launcher and the game")
     cid: StringProperty(name="Id", default="", description="The character's id, letters and digits (empty: made from the name)")
+    ik: BoolProperty(name="Foot / Hand IK", default=True,
+                     description="Place the feet and hands where the game's own skeleton puts them (a two-bone solve on each leg and arm, so different proportions still plant on the board and grip it). Off: the game's rotations alone, which only fit the game's proportions")
     report: StringProperty(default="", options={"HIDDEN"})  # the last Check, one line each: "E:" error, "W:" warning, "I:" fact
 
 

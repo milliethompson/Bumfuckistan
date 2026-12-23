@@ -25,6 +25,15 @@
 // with R(j) the turn of S(j) for a driven joint and its parent's for an extra one (so an extra joint's S' is its parent's). Only the
 // turns cross over: the game's joint translations (a stretched bone, the jaw's slide) do not; the hips follow the game's, moved by
 // the rest difference turned with them (longer legs stand taller).
+//
+// Foot / hand IK (user 2026-12-22: a retargeted character's feet sank under the board and its hands floated over it while grabbing:
+// the game's rotations are authored for the game's bone lengths, so on its own proportions the ends miss). When the skin's ik flag
+// is set (the pack's "ik" entry, the kit's Full Character panel, default on), the retarget finishes with a two-bone solve on each
+// leg (UpLeg / Leg / Foot) and arm (Arm / ForeArm / Hand) chain it finds by name: the chain's end is placed where the GAME's own
+// posed skeleton puts that joint (the input S matrices against the game inverse binds the skin carries) - the retail foot IK's
+// planted foot and the grab animation's gripping hand, whatever the character's proportions - and the chain's two turns are turned
+// to reach it, the knee / elbow kept on the side the retargeted pose already bends to. Unreachable targets clamp to full stretch;
+// a chain whose three bones are not there, not driven or not directly parented is left as the plain retarget put it.
 #include "skate3/assets/skater_model.hpp"
 
 #include <array>
@@ -43,6 +52,7 @@ namespace skate3::assets {
 struct FullCharacterEntry {
     std::string key, name;                  // "id" (else the mesh file's name), "name" (else the mesh's stem)
     bool female = false;                    // "gender": "female" / "male": the game skeleton it is built on
+    bool ik = true;                         // "ik": false: no post-retarget foot / hand IK (the kit's Full Character panel)
     std::filesystem::path mesh, thumbnail;  // "mesh_file" (a .glb), "thumbnail" (empty: none)
 };
 
@@ -51,6 +61,7 @@ struct FullCharacter {
     std::string pack, pack_name, key, name;
     std::uint64_t id = 0; // full_character_tag | the low 48 bits of FNV-1a(pack id "\n" key): stable, saved with the skater
     bool female = false;
+    bool ik = true; // the pack entry's "ik" (default on): the post-retarget foot / hand IK
     std::filesystem::path mesh, thumbnail;
 };
 constexpr std::uint64_t full_character_tag = 0xCE61ull << 48;
@@ -109,10 +120,12 @@ struct FullCharacterBuild {
     std::vector<MaterialMap> maps;  // the host PBR maps of every material (kinds 11, 12, 13, 14, 15)
     std::size_t driven = 0, extra = 0, moved = 0; // moved: driven joints whose rest is more than 5 mm off the game's
 };
-FullCharacterBuild build_full_character(const FullCharacterGlb&, const SkaterModel& reference, std::string_view what);
+// `ik`: the skin's foot / hand IK flag (the pack entry's "ik", default on; kept in the bundle's S3RST01 chunk).
+FullCharacterBuild build_full_character(const FullCharacterGlb&, const SkaterModel& reference, std::string_view what, bool ik = true);
 
 // Per frame: the host's skinning matrices of `skin`'s joints (column-major, as for the game's skater) made the character's (see the
-// top). Does nothing for a skin without a rest set, or poses of another size.
+// top), then - when the skin's ik flag is set - the foot / hand IK (see the top). Does nothing for a skin without a rest set, or
+// poses of another size.
 void retarget_full_character_poses(const SkaterModel::Skin& skin, std::span<std::array<float, 16>> poses);
 
 } // namespace skate3::assets

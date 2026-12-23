@@ -19,9 +19,49 @@ using V3 = std::array<float, 3>;
 V3 sub3(const V3& a, const V3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
 float dot3(const V3& a, const V3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 V3 cross3(const V3& a, const V3& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+float length3(const V3& a) { return std::sqrt(dot3(a, a)); }
+V3 scale3(const V3& a, float s) { return {a[0] * s, a[1] * s, a[2] * s}; }
 V3 unit3(const V3& a) {
     const float l = std::sqrt(dot3(a, a));
     return l > 1e-12f ? V3{a[0] / l, a[1] / l, a[2] / l} : V3{0, 0, 0};
+}
+// an affine matrix (column-major) applied to a point
+V3 apply3(const std::array<float, 16>& m, const V3& p) {
+    return {m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+            m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]};
+}
+// a 3 x 3 (column-major, as the retarget's turns) product A * B
+std::array<float, 9> mul3(const std::array<float, 9>& A, const std::array<float, 9>& B) {
+    std::array<float, 9> C{};
+    for (int c = 0; c < 3; ++c)
+        for (int r = 0; r < 3; ++r)
+            for (int k = 0; k < 3; ++k) C[static_cast<std::size_t>(c * 3 + r)] += A[static_cast<std::size_t>(k * 3 + r)] * B[static_cast<std::size_t>(c * 3 + k)];
+    return C;
+}
+// the rotation of `angle` about a unit axis (Rodrigues), column-major
+std::array<float, 9> rodrigues(const V3& axis, float angle) {
+    const float c = std::cos(angle), s = std::sin(angle), t = 1.f - c;
+    const float x = axis[0], y = axis[1], z = axis[2];
+    return {c + t * x * x, t * x * y + s * z, t * x * z - s * y,
+            t * x * y - s * z, c + t * y * y, t * y * z + s * x,
+            t * x * z + s * y, t * y * z - s * x, c + t * z * z};
+}
+// the shortest rotation taking unit vector u to unit vector v
+std::array<float, 9> rotation_between(const V3& u, const V3& v) {
+    const V3 c = cross3(u, v);
+    const float s = length3(c), co = dot3(u, v);
+    if (s < 1e-12f) {
+        if (co >= 0.f) return {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        return rodrigues(unit3(cross3(u, std::fabs(u[0]) < 0.9f ? V3{1, 0, 0} : V3{0, 1, 0})), 3.14159265358979f);
+    }
+    return rodrigues(scale3(c, 1.f / s), std::atan2(s, co));
+}
+// s equal to an upper-case name, the case aside (no allocation)
+bool upper_equals(const std::string& s, const char* upper) {
+    std::size_t i = 0;
+    for (; i < s.size() && upper[i]; ++i)
+        if (static_cast<char>(std::toupper(static_cast<unsigned char>(s[i]))) != upper[i]) return false;
+    return i == s.size() && upper[i] == '\0';
 }
 std::string upper(std::string_view s) {
     std::string out(s);
@@ -137,7 +177,7 @@ std::size_t FullCharacterGlb::triangle_count() const {
     return n;
 }
 
-FullCharacterBuild build_full_character(const FullCharacterGlb& g, const SkaterModel& reference, std::string_view what) {
+FullCharacterBuild build_full_character(const FullCharacterGlb& g, const SkaterModel& reference, std::string_view what, bool ik) {
     const std::string where = "the character \"" + std::string(what) + "\": ";
     if (!reference.skin || reference.skin->inverse_bind.size() != reference.skin->joint_names.size())
         throw std::runtime_error(where + "the game's skater has no skin to stand on");
@@ -149,6 +189,7 @@ FullCharacterBuild build_full_character(const FullCharacterGlb& g, const SkaterM
 
     FullCharacterBuild out;
     auto& skin = out.model.skin.emplace();
+    skin.ik = ik;
     skin.joint_names.resize(n);
     skin.joint_parents.resize(n);
     skin.inverse_bind.resize(n);
@@ -312,7 +353,8 @@ FullCharacterBuild build_full_character(const FullCharacterGlb& g, const SkaterM
         model.materials.push_back(std::move(sm));
     }
     std::cout << "FULL_CHARACTER \"" << what << "\": " << model.vertices.size() << " vertices, " << model.indices.size() / 3 << " triangles, "
-              << model.materials.size() << " materials; " << out.driven << " game bones (" << out.moved << " moved), " << out.extra << " added\n";
+              << model.materials.size() << " materials; " << out.driven << " game bones (" << out.moved << " moved), " << out.extra << " added, foot/hand IK "
+              << (ik ? "on\n" : "off\n");
     return out;
 }
 
@@ -335,25 +377,83 @@ void retarget_full_character_poses(const SkaterModel::Skin& skin, std::span<std:
     }
     std::vector<V3> placed(n);
     std::vector<std::array<float, 9>> turn(n); // column-major 3 x 3
+    // the turns: a driven joint's own S, an extra joint's its parent's (the input poses are read only; the write-out is last)
     for (const auto j : order) {
         const auto parent = skin.joint_parents[j];
-        auto& S = poses[j];
+        const auto& S = poses[j];
         if (parent < 0 || skin.driven[j]) turn[j] = {S[0], S[1], S[2], S[4], S[5], S[6], S[8], S[9], S[10]};
         else turn[j] = turn[static_cast<std::size_t>(parent)];
+    }
+    // the joints placed down the hierarchy from the current turns (a root from its own input S)
+    const auto place_all = [&]() {
+        for (const auto j : order) {
+            const auto parent = skin.joint_parents[j];
+            const auto& r = skin.rest[j];
+            if (parent < 0) {
+                placed[j] = apply3(poses[j], r);
+            } else {
+                const auto pi = static_cast<std::size_t>(parent);
+                const auto& Rp = turn[pi];
+                const auto d = sub3(r, skin.rest[pi]);
+                placed[j] = {placed[pi][0] + Rp[0] * d[0] + Rp[3] * d[1] + Rp[6] * d[2], placed[pi][1] + Rp[1] * d[0] + Rp[4] * d[1] + Rp[7] * d[2],
+                             placed[pi][2] + Rp[2] * d[0] + Rp[5] * d[1] + Rp[8] * d[2]};
+            }
+        }
+    };
+    place_all();
+    // ==== foot / hand IK ==== (user 2026-12-22) the game's rotations are authored for the game's bone lengths, so on the
+    // character's own proportions the ends miss (feet under the board, hands over it while grabbing). Each leg / arm chain found
+    // by name gets a two-bone solve to where the GAME's posed skeleton puts its end joint (the input S against the game inverse
+    // bind the skin carries: the retail foot IK's planted foot, the grab animation's gripping hand), the middle joint kept on the
+    // side the retargeted pose already bends to. The chains are disjoint, so all four solve against this same placed set.
+    if (skin.ik && skin.inverse_bind.size() >= n) {
+        static constexpr const char* kChains[4][3] = {{"LEFTUPLEG", "LEFTLEG", "LEFTFOOT"}, {"RIGHTUPLEG", "RIGHTLEG", "RIGHTFOOT"},
+                                                      {"LEFTARM", "LEFTFOREARM", "LEFTHAND"}, {"RIGHTARM", "RIGHTFOREARM", "RIGHTHAND"}};
+        const auto find = [&](const char* upper_name) -> std::int32_t {
+            for (std::size_t j = 0; j < n; ++j)
+                if (upper_equals(skin.joint_names[j], upper_name)) return static_cast<std::int32_t>(j);
+            return -1;
+        };
+        for (const auto& chain : kChains) {
+            const auto h = find(chain[0]), k = find(chain[1]), a = find(chain[2]);
+            if (h < 0 || k < 0 || a < 0) continue;
+            const auto H = static_cast<std::size_t>(h), K = static_cast<std::size_t>(k), A = static_cast<std::size_t>(a);
+            if (!skin.driven[H] || !skin.driven[K] || !skin.driven[A]) continue;
+            if (skin.joint_parents[K] != h || skin.joint_parents[A] != k) continue; // direct chains only
+            const V3 k_cur = sub3(placed[K], placed[H]), a_cur = sub3(placed[A], placed[K]);
+            if (length3(k_cur) < 1e-9f || length3(a_cur) < 1e-9f) continue;
+            const float l1 = length3(sub3(skin.rest[K], skin.rest[H])), l2 = length3(sub3(skin.rest[A], skin.rest[K]));
+            if (l1 < 1e-6f || l2 < 1e-6f) continue;
+            // the target: where the game's own posed skeleton puts the end joint
+            const V3 target = apply3(poses[A], bind_position(skin.inverse_bind[A]));
+            const V3 root = placed[H];
+            const V3 d = sub3(target, root);
+            const float dist = length3(d);
+            const float dc = std::clamp(dist, std::fabs(l1 - l2) + 1e-4f, l1 + l2 - 1e-4f);
+            const V3 dir = dist > 1e-9f ? scale3(d, 1.f / dist) : unit3(a_cur);
+            const float along = (l1 * l1 - l2 * l2 + dc * dc) / (2.f * dc);
+            const float out = std::sqrt(std::max(l1 * l1 - along * along, 0.f));
+            V3 pole = sub3(k_cur, scale3(dir, dot3(k_cur, dir))); // the current knee / elbow off the root -> target line
+            if (length3(pole) < 1e-6f) pole = cross3(dir, std::fabs(dir[0]) < 0.9f ? V3{1, 0, 0} : V3{0, 1, 0});
+            pole = unit3(pole);
+            const V3 mid_new{root[0] + dir[0] * along + pole[0] * out, root[1] + dir[1] * along + pole[1] * out, root[2] + dir[2] * along + pole[2] * out};
+            const V3 end_new{root[0] + dir[0] * dc, root[1] + dir[1] * dc, root[2] + dir[2] * dc}; // the clamped target
+            turn[H] = mul3(rotation_between(unit3(k_cur), unit3(sub3(mid_new, root))), turn[H]);
+            turn[K] = mul3(rotation_between(unit3(a_cur), unit3(sub3(end_new, mid_new))), turn[K]);
+        }
+        // an added bone rides its parent's turn, so re-ride them on the turns the solve changed
+        for (const auto j : order) {
+            const auto parent = skin.joint_parents[j];
+            if (parent >= 0 && !skin.driven[j]) turn[j] = turn[static_cast<std::size_t>(parent)];
+        }
+        place_all();
+    }
+    // the write-out: S'(j) = [R(j) | p'(j) - R(j) rest(j)]
+    for (const auto j : order) {
         const auto& R = turn[j];
         const auto& r = skin.rest[j];
-        if (parent < 0) {
-            placed[j] = {S[0] * r[0] + S[4] * r[1] + S[8] * r[2] + S[12], S[1] * r[0] + S[5] * r[1] + S[9] * r[2] + S[13],
-                         S[2] * r[0] + S[6] * r[1] + S[10] * r[2] + S[14]};
-        } else {
-            const auto pi = static_cast<std::size_t>(parent);
-            const auto& Rp = turn[pi];
-            const auto d = sub3(r, skin.rest[pi]);
-            placed[j] = {placed[pi][0] + Rp[0] * d[0] + Rp[3] * d[1] + Rp[6] * d[2], placed[pi][1] + Rp[1] * d[0] + Rp[4] * d[1] + Rp[7] * d[2],
-                         placed[pi][2] + Rp[2] * d[0] + Rp[5] * d[1] + Rp[8] * d[2]};
-        }
         const V3 rr{R[0] * r[0] + R[3] * r[1] + R[6] * r[2], R[1] * r[0] + R[4] * r[1] + R[7] * r[2], R[2] * r[0] + R[5] * r[1] + R[8] * r[2]};
-        S = {R[0], R[1], R[2], 0.f, R[3], R[4], R[5], 0.f, R[6], R[7], R[8], 0.f, placed[j][0] - rr[0], placed[j][1] - rr[1], placed[j][2] - rr[2], 1.f};
+        poses[j] = {R[0], R[1], R[2], 0.f, R[3], R[4], R[5], 0.f, R[6], R[7], R[8], 0.f, placed[j][0] - rr[0], placed[j][1] - rr[1], placed[j][2] - rr[2], 1.f};
     }
 }
 

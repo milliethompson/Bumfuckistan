@@ -22,6 +22,55 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+FULL CHARACTER FOOT/HAND IK + FROZEN FINGERS FIXED (2026-12-23, branch main, deployed to the test folder as "full-character-ik",
+  NOT committed; user: "start working on foot/hand IK (also incase a creator wants to disable the helper hand/foot IK helpers, they
+  can in like the blender full character options with an on/off toggle for it, default on)").
+- Upstream merge FIRST (the user's "take in the new changes"): upstream/main (67a441e6 online trucks/wheels, 0b409c42/84219b01
+  Graphics Overhaul rays+DOF+AO, 835b4b77 verbose logging) merged as 8685425a on main; main.cpp/debug_viewer.cpp auto-merged clean,
+  HANDOFF conflicts kept both entry sets. Merge build clean (build/game Release, skate3_deck_viewer target).
+- Root causes (verified in code + the user's actual pack, not guessed): (1) feet under the board / hands over it while grabbing —
+  retarget_full_character_poses copies each bone's world TURN from the game pose and re-derives positions down the character's own
+  rest skeleton, so the retail foot IK's and grab animations' corrections (authored for stock bone lengths) miss on other
+  proportions; (2) fingers frozen — main.cpp's RETAIL_HANDS gate required ALL 34 hand-bank bones to name-match skin joints; the
+  robot (gamedata/cosmetics/my_character, id ce6155048df02945) has 28 (no Thumb3/InHandRing/InHandPinky per hand) -> gate failed ->
+  no finger animation at all.
+- IK (assets/src/full_character.cpp, retarget_full_character_poses): after the plain retarget, each leg (LeftUpLeg/LeftLeg/LeftFoot)
+  and arm (LeftArm/LeftForeArm/LeftHand) chain found by exact name (driven, directly parented) gets a two-bone solve: the end joint
+  is placed where the GAME's own posed skeleton puts it (input S matrix x the game inverse bind's rest position = the retail foot
+  IK's planted foot / the grab's gripping hand), the chain's two turns rotated to reach it, knee/elbow kept on the side the
+  retargeted pose already bends to (pole = current bend). Unreachable targets clamp to full stretch; the end joint keeps the game's
+  turn; added bones re-ride their parents' solved turns. Disjoint chains solve against one placed set. Gated on skin.ik.
+- Toggle plumbing: pack info.json character entry "ik": false (default on) -> FullCharacterEntry/FullCharacter.ik
+  (custom_cosmetics.cpp) -> build_full_character(..., bool ik=true) -> skin.ik (skater_model.hpp) -> bundle: one trailing byte after
+  the S3RST01 joint records (older bundles read as on) -> retarget. full_character_skater.hpp cache key bumped to
+  "full_character_skater 2" + ik line; cas_live_skater.hpp cache condition includes ik. Blender kit: S3_CharacterSettings.ik
+  BoolProperty (default True), Full Character panel checkbox, export writes "ik" (props.py/panels.py/operators.py/character.py).
+  Online-streamed characters build with ik default on (the flag is not streamed — open).
+- Finger fix (main.cpp ~8618): retail_hands_ready is now per-bone (mapped>0 + both body hand bones); the bank hierarchy composes
+  whole, only the skin write is per mapped bone, so a character animates the fingers it has. Retail skeletons map all 34 = same as
+  before. Log line says how many mapped and that unmapped stay at rest.
+- Checked: skate3_full_character_tests 0 failed incl. NEW tests (longer-thigh character: ik on -> foot lands on the game's posed
+  foot, ik off -> hangs at its own proportions; bone lengths kept; foot turn kept; unreachable clamps to full stretch pointing at
+  the target; bundle ik byte round-trips both ways; info.json "ik" parse + bool refusal). Blender kit headless tests 0 failed
+  (export entry now carries "ik": True). build/game Release skate3_deck_viewer clean; deployed to .TESTING BUILDS as
+  "full-character-ik". Headless --character-online-test from the REPO ROOT (run it from the test folder and the playtest layout
+  rewrites argv so the mode misses and the game launches with an "unknown option" error — that dialog was this, not a build
+  defect): robot ce6155048df02945 builds 5605 verts / 48 game bones IK on (own + online round-trip), testdummy ce618f37ba93e285
+  still builds. Robot pack copied to repo local/cosmetics/my_character for these runs.
+- NOT checked: IN GAME (user playtest): robot's feet on the board while pushing/riding, hands on the board during grabs, fingers
+  animating (watch the log: "RETAIL_HANDS 28/34 hand bones on skin joints (the unmapped stay at rest...)"). ctest -C Release -E
+  world_query_candidate: 261/266 passed; the 5 failures are NOT from this work: no_new_private_reads flags 6 private/cas/* literals
+  from the previous session's UNCOMMITTED marquee/full-character code (private/cas/skate1_marquee, skate2_marquee, full_characters —
+  same run-time-cache kind as the already-allowlisted private/cas/marquee; the allowlist update belongs to that feature's commit,
+  tools/setup/check_private_reads.py), the two online challenge tests fail with "MISSING module SimulPlay" in the never-rebuilt
+  skate3_challenge_lab.exe, and mods_builtin/replay_sound_tests have empty commands in this build tree. My diff adds no private/
+  literal. The IK targets are the game skeleton's posed joints, so a stock-proportioned character is a no-op;
+  very short limbs clamp to full stretch. No hand-IK blend by grab state (always on when enabled) — toggle exists if a creator
+  dislikes it.
+- State: ALL uncommitted (merge commit 8685425a is local on main, not pushed; the IK work is working-tree only). Files:
+  assets/{include/skate3/assets/{full_character.hpp,skater_model.hpp},src/{full_character.cpp,skater_model.cpp,cas_part_geometry.cpp,
+  custom_cosmetics.cpp},tests/full_character_tests.cpp}, tools/deck_viewer/{main.cpp,full_character_skater.hpp,cas_live_skater.hpp},
+  tools/blender/skate3_cosmetic_tools/{props.py,panels.py,operators.py,character.py,tests_headless.py}.
 OTHER PLAYERS' TRUCKS TURN, EVERY BOARD'S WHEELS ROLL (2026-12-23, branch `online-board-parts`, side session of Core: S3CE; user: "the
   trucks and wheels dont move for people online when u spectate them"). research/ONLINE.md "The other players' trucks turn".
 - Trucks: never moved before. The watching game now works each truck's tilt out from where that player's wheels are (the audio record
@@ -71,6 +120,45 @@ VERBOSE LOGGING ALSO NAMES WHAT WAS BEING DRAWN WHEN AN NVIDIA CARD IS LOST (202
   without, both exit 0; ctest -E world_query_candidate 267 / 267.
 - NOT checked: the lines after a real device loss (none was forced: the user was playing on this PC's card); an AMD or Intel card.
 - State: pushed to main.
+FULL CHARACTERS IN THE FREE PLAY PICKER (2026-12-22, branch main, deployed to the test folder, NOT committed; user:
+  "u know how people can make glb custom characters / what if that also showed up in the free play selection menu / in a
+  Custom Skaters category right after special skaters but right before skate1/2 skaters").
+- What it is: S3CE's full characters (docs/MODDING.md "Full characters") — a cosmetics pack entry "character": true is a
+  whole skater in one .glb (Blender kit Full Character panel), registered by apply_custom_cosmetics -> set_full_characters
+  (assets/src/custom_cosmetics.cpp:764; local packs only, the streamed/online variant does not register them), worn in
+  Edit Skater > Body Mods > Characters. They now also list in the Free Play picker.
+- Implementation (mirrors the s1:/s2: marquee pattern): NEW tools/deck_viewer/full_character_skater.hpp —
+  full_character_skater_cached(id, reference, dir="private/cas/full_characters") builds read_full_character_glb ->
+  build_full_character on the game's default-skater reference (CAS when up, else default_skater_model_from_disk, male
+  only — female needs CAS) and saves the bundle + host PBR maps (.materials.s3matx) with a key on the glb path/size/mtime
+  + gender. The bundle carries the skin's rest/driven set (S3RST01 chunk), which is what debug_viewer.cpp's
+  retarget_full_character_poses guards on (!skin->rest.empty()), so the character animates on its own skeleton from the
+  cached file exactly as Edit Skater wears it. main.cpp: freeplay_row_model "fc:<16 hex id>" ->
+  private/cas/full_characters/<id>.s3skater; freeplay_model_available folder=="full_characters" -> the id is still
+  registered; marquee_character folder=="full_characters" -> the cached build (reference lambda: CAS else disk).
+  pause_menu_host.hpp: append_group(custom,"Custom Skaters:") MOVED from after Pro/Other to after Special Skaters
+  (order now Pro > Other > Special > Custom > Skate 2 > Skate 1) and the installed full characters added to the same
+  group as "fc:"+hex16(id) rows (assets::full_characters(), mutex-protected). Board stays stock (character_board falls
+  through). README Custom Skaters bullet updated.
+- Verified headlessly: generated a minimal test character pack (21 game-named bones, 360 verts, box humanoid; generator
+  .vibe/make_test_character.py, gitignored) at .TESTING BUILDS/.../gamedata/cosmetics/testdummy AND
+  gamedata/cache/files/local/cosmetics/testdummy (both launch paths; no launcher marker so sync leaves it alone) and
+  repo local/cosmetics/testdummy. `skate3_deck_viewer.exe --character-online-test ce618f37ba93e285` (id = FNV-1a64
+  ("testdummy\ndummy") | 0xCE61<<48): pack loads, id matches, GLB parses, builds on the CAS reference (360 verts, 180
+  tris, 21 game bones all driven, 0 added) and round-trips the online items path identically. Build exit 0, deployed as
+  "full-characters-freeplay" (sha256 F4EEA9AF...). NOT yet verified: the picker rows and the spawn-time cache build
+  (marquee_character fc: branch) — user playtest: Free Play picker should show "Test Dummy" under Custom Skaters;
+  selecting him logs "FULL_CHARACTER Test Dummy built: ..." and he spawns (a box humanoid) riding the stock board.
+- Gotchas learned: Git Bash resolves `find` and `timeout` to C:\Windows\System32 (Windows FIND/TIMEOUT) — use
+  /usr/bin/find and the bash tool's timeout_seconds; a bare `timeout 90 <exe>` produces Windows TIMEOUT's "Invalid
+  syntax" error, not the game's. CLI test modes need the mode as argv[1] with exact argc (--hidden first shifts them).
+- Cosmetic kit built for the user (2026-12-22, their Blender 5.3.1/4.5.3 are Store installs): Store Blender cannot be
+  executed from WindowsApps (permission denied; reads fine), so the 4.5.3 package was copied to
+  C:\Users\PC\AppData\Local\Temp\s3blender453 and run from there. tools/blender/build_cosmetic_kit.ps1 -Blender
+  <that copy> -> build/skate3_cosmetic_tools.zip (5.4 MB, 14 files incl. data/skaters.blend with both default skaters,
+  103 bones each). Built with 4.5.3 (oldest >= 4.2) so skaters.blend opens in 4.5.3 AND 5.3.1. User installs it in
+  Blender via Edit > Preferences > Add-ons > Install from Disk. Note: the script's auto-detect only scans
+  "C:\Program Files\Blender Foundation\Blender *" — Store installs need the -Blender parameter.
 SKATE 1 PALETTE-SPLIT DRAWS FIXED (2026-12-22, branch main, deployed to the test folder, NOT committed; user: "skate 1's dem
   bonez is missing most of his legs and feet except for the upper part of his left leg" / "hes also missing a singular top
   part of his right thumb").

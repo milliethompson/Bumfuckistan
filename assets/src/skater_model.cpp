@@ -163,6 +163,12 @@ SkaterModel load_skater_model(const std::filesystem::path& path) {
                     if (!std::isfinite(c) || std::abs(c) > 100.f) throw std::runtime_error("skater bundle: bad rest position");
                 }
             }
+            // ==== full characters ==== the foot / hand IK flag, appended after the joint records (older bundles have none: on)
+            if (r.remaining() >= 1) {
+                const auto ik = r.scalar<std::uint8_t>();
+                if (ik > 1) throw std::runtime_error("skater bundle: bad ik flag");
+                skin.ik = ik != 0;
+            }
         }
     }
     if (r.remaining()) throw std::runtime_error("skater bundle: trailing data");

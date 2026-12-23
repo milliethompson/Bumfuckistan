@@ -68,6 +68,9 @@ struct SkaterModel {
         // chunk after the skin (save_skater_model / load_skater_model).
         std::vector<std::array<float, 3>> rest;
         std::vector<std::uint8_t> driven;
+        // ==== full characters ==== the post-retarget foot / hand IK (full_character.hpp), default on; the pack entry's "ik"
+        // (the kit's Full Character panel). Bundles: one trailing byte after the S3RST01 joint records (absent: on).
+        bool ik = true;
     };
     std::optional<Skin> skin; // S3SKTR04
     // ==== cloth / hair ==== (skate3/assets/ropa.hpp, research/CLOTH_HAIR.md) a part TU3 simulates with ROPA (a `*_ropa` material):

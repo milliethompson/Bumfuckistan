@@ -50,8 +50,11 @@ its own changes on top (see [Features](#features)).
 ### Free Play characters and unlocks
 - **More Free Play characters**: the picker gains **Special Skaters:** (Skate 3's own marquee characters that never made
   the retail roster — Big Black, Dem Bones, The Deerman, Lizard King, Coach Frank, Cuz, Seb, Shingo and more),
-  **Custom Skaters:** (any `.s3skater` bundle dropped in `private/npcs/pros_f` or `private/npcs/pros` is picked up
-  automatically, named from its file), **Skate 2 Skaters:** and **Skate 1 Skaters:** (those games' own marquee rosters —
+  **Custom Skaters:** (right after Special Skaters: any `.s3skater` bundle dropped in `private/npcs/pros_f` or
+  `private/npcs/pros` is picked up automatically, named from its file, and every installed **full character** — a
+  cosmetics pack's `"character": true` entry, a whole skater in one `.glb` made with the Blender kit's Full Character
+  panel, the same characters Edit Skater > Body Mods > Characters lists — appears too, built from its glb at run time
+  and cached), **Skate 2 Skaters:** and **Skate 1 Skaters:** (those games' own marquee rosters —
   Terry Kennedy, Mark Gonzales, Danny Way and the rest).
 - **Skate 2 / Skate 1 skaters are built at run time from your own copies** of those games, the same way their worlds and
   clothes are: recipes, meshes, textures and skeletons read straight from the disc images and rebound onto Skate 3's

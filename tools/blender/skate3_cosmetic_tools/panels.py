@@ -118,6 +118,7 @@ class S3COS_PT_character(_Panel, bpy.types.Panel):
         col = layout.column()
         col.prop(c, "name")
         col.prop(c, "cid")
+        col.prop(c, "ik")
         layout.operator("s3cos.check_character", icon="CHECKMARK")
         errors = False
         for line in c.report.split("\n") if c.report else []:

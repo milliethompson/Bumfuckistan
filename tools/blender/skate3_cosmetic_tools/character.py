@@ -315,7 +315,7 @@ def export_glb(arm, meshes, path):
     bpy.ops.export_scene.gltf(**{k: v for k, v in wanted.items() if k in have})
 
 
-def export_character(arm, name, cid, out_path, author="", version="1.0.0", description="", pictures=True, report=print):
+def export_character(arm, name, cid, out_path, author="", version="1.0.0", description="", pictures=True, ik=True, report=print):
     """Writes the .sce: info.json, mod/<id>.glb and mod/<id>_thumb.png. Returns the entry written."""
     errors, warnings, info = check(arm)
     if errors:
@@ -343,7 +343,7 @@ def export_character(arm, name, cid, out_path, author="", version="1.0.0", descr
             raise ValueError("%d points in the .glb: the most is %d" % (facts["points"], MAX_VERTICES))
         if facts["points"] > ONLINE_VERTICES:
             report("WARNING: %d points in the .glb: past %d, other players online see the default skater" % (facts["points"], ONLINE_VERTICES))
-        entry = {"id": cid, "name": name, "character": True, "gender": gender, "mesh_file": mesh_file}
+        entry = {"id": cid, "name": name, "character": True, "gender": gender, "mesh_file": mesh_file, "ik": ik}
         thumb = None
         if pictures:
             shot = os.path.join(mod, cid + "_thumb.png")

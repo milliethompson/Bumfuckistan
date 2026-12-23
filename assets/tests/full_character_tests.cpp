@@ -6,7 +6,9 @@
 //     host PBR maps; the refusals (an added root, a game bone under an added one, no game bone);
 //  4. the retarget: a rigid move of the whole game skeleton moves the character the same way (added bones too); a bent spine turns
 //     the character's own head about its own (moved) spine joint; a skin without a rest set is left alone;
-//  5. the bundle: save_skater_model / load_skater_model keep the rest set (the S3RST01 chunk).
+//  4b. the foot / hand IK: a longer-legged character's foot lands where the game's posed foot is (ik on) and hangs where its own
+//     proportions put it (ik off); the solve keeps its bone lengths and the foot's turn; an unreachable target clamps to full stretch;
+//  5. the bundle: save_skater_model / load_skater_model keep the rest set (the S3RST01 chunk) and the ik flag.
 #include "skate3/assets/cas_parts.hpp"
 #include "skate3/assets/custom_cosmetics.hpp"
 #include "skate3/assets/full_character.hpp"
@@ -140,6 +142,9 @@ int main() {
         check(throws([&] { pack(R"({"id":"a","character":true,"gender":"male","mesh_file":"robot.glb"},{"id":"a","character":true,"gender":"male","mesh_file":"robot.glb"})"); }, "has the id"),
               "two characters of one id are refused");
         check(throws([&] { pack(R"({"character":"yes","gender":"male","mesh_file":"robot.glb"})"); }, "true or false"), "\"character\" must be a bool");
+        const auto p2 = pack(R"({"id":"robot2","character":true,"gender":"male","mesh_file":"robot.glb","ik":false})");
+        check(p2.characters.size() == 1 && !p2.characters[0].ik && p.characters[0].ik, "the entry's \"ik\" is read (absent: on)");
+        check(throws([&] { pack(R"({"character":true,"gender":"male","mesh_file":"robot.glb","ik":"yes"})"); }, "true or false"), "\"ik\" must be a bool");
         fs::remove_all(dir, ec);
     }
     // 3. the build
@@ -199,6 +204,77 @@ int main() {
         retarget_full_character_poses(plain, kept);
         check(near_m(kept[2], bend), "a skin without a rest set is left alone");
     }
+    // 4b. the foot / hand IK (user 2026-12-22): a character whose legs are not the game's length puts its foot where the GAME's
+    //     posed foot is (the retail foot IK's target), not where its own proportions leave it. The arms use the same path.
+    {
+        // the game skeleton with one leg: Hips y 1.0, LeftUpLeg (0.1, 1.0), LeftLeg (0.1, 0.5), LeftFoot (0.1, 0.1) (thigh 0.5, shin 0.4)
+        SkaterModel ref;
+        ref.native_frames = true;
+        auto& rs = ref.skin.emplace();
+        rs.joint_names = {"Hips", "LeftUpLeg", "LeftLeg", "LeftFoot"};
+        rs.joint_parents = {-1, 0, 1, 2};
+        rs.inverse_bind = {translate(0, -1.0f, 0), translate(-0.1f, -1.0f, 0), translate(-0.1f, -0.5f, 0), translate(-0.1f, -0.1f, 0)};
+        // the character: the same bone names, a longer thigh (0.6): Hips y 1.2, knee y 0.6, foot rest y 0.2
+        FullCharacterGlb g;
+        g.joints = {{"Hips", -1, {0, 1.2f, 0}}, {"LeftUpLeg", 0, {0.1f, 1.2f, 0}}, {"LeftLeg", 1, {0.1f, 0.6f, 0}}, {"LeftFoot", 2, {0.1f, 0.2f, 0}}};
+        FullCharacterGlb::Material mat;
+        mat.name = "skin";
+        SkateTexture t;
+        t.width = t.height = 4;
+        t.rgba.assign(64, 200);
+        mat.base = t;
+        g.materials.push_back(mat);
+        FullCharacterGlb::Primitive p;
+        p.positions = {{0.1f, 0.2f, 0}, {0.2f, 0.2f, 0}, {0.1f, 0.3f, 0}};
+        p.normals = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
+        p.uvs = {{0, 0}, {1, 0}, {0, 1}};
+        p.joints = {{3, 0, 0, 0}, {3, 0, 0, 0}, {3, 0, 0, 0}};
+        p.weights = {{1, 0, 0, 0}, {1, 0, 0, 0}, {1, 0, 0, 0}};
+        p.indices = {0, 1, 2};
+        g.primitives.push_back(p);
+        const auto with_ik = build_full_character(g, ref, "LongLegs", true);
+        const auto no_ik = build_full_character(g, ref, "LongLegs", false);
+        check(with_ik.model.skin->ik && !no_ik.model.skin->ik, "the build keeps the ik flag on the skin");
+        // the game's pose: the knee bent 90 degrees about x at the game's knee (0.1, 0.5, 0), hips and thigh unturned.
+        // World matrices M, then the skinning matrices S = M * inverse bind the retarget reads.
+        const M rx = rot_x90(); // (x, y, z) -> (x, -z, y)
+        const M about_knee = mul(translate(0.1f, 0.5f, 0), mul(rx, translate(-0.1f, -0.5f, 0)));
+        const M m_h = translate(0, 1.0f, 0), m_u = translate(0.1f, 1.0f, 0);
+        const M m_l = mul(about_knee, translate(0.1f, 0.5f, 0)), m_f = mul(about_knee, translate(0.1f, 0.1f, 0));
+        const std::vector<M> game_pose = {mul(m_h, rs.inverse_bind[0]), mul(m_u, rs.inverse_bind[1]), mul(m_l, rs.inverse_bind[2]),
+                                          mul(m_f, rs.inverse_bind[3])};
+        const std::array<float, 3> game_foot{0.1f, 0.5f, -0.4f}; // knee + the shin (0, -0.4, 0) turned to (0, 0, -0.4)
+        check(near(xform(game_pose[3], {0.1f, 0.1f, 0}), game_foot), "test set-up: the game's posed foot is where the bend puts it");
+        const auto len = [](const std::array<float, 3>& a, const std::array<float, 3>& b) {
+            return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+        };
+        auto poses_no = game_pose;
+        retarget_full_character_poses(*no_ik.model.skin, poses_no);
+        const auto& cs = *no_ik.model.skin;
+        check(near(xform(poses_no[3], cs.rest[3]), {0.1f, 0.6f, -0.4f}),
+              "without IK the foot hangs where the character's own proportions put it (its higher knee)");
+        auto poses_yes = game_pose;
+        retarget_full_character_poses(*with_ik.model.skin, poses_yes);
+        const auto& ks = *with_ik.model.skin;
+        check(near(xform(poses_yes[3], ks.rest[3]), game_foot, 1e-3f), "with IK the foot lands where the game's posed foot is");
+        const auto hip = xform(poses_yes[1], ks.rest[1]), knee = xform(poses_yes[2], ks.rest[2]), foot = xform(poses_yes[3], ks.rest[3]);
+        check(std::abs(len(hip, knee) - 0.6f) < 1e-3f && std::abs(len(knee, foot) - 0.4f) < 1e-3f, "the solve keeps the character's own bone lengths");
+        bool turn_kept = true;
+        for (const int i : {0, 1, 2, 4, 5, 6, 8, 9, 10}) turn_kept = turn_kept && std::abs(poses_yes[3][static_cast<std::size_t>(i)] - rx[static_cast<std::size_t>(i)]) < 1e-3f;
+        check(turn_kept, "the foot keeps the game's turn (only the chain's two bones are turned)");
+        // an unreachable target (the game's foot 2 m up) clamps to full stretch, pointing at it, and stays finite
+        auto far = game_pose;
+        far[3] = mul(translate(0, 2.0f, 0), far[3]);
+        retarget_full_character_poses(*with_ik.model.skin, far);
+        const auto f_hip = xform(far[1], ks.rest[1]), f_foot = xform(far[3], ks.rest[3]);
+        bool finite = true;
+        for (const float c : far[3]) finite = finite && std::isfinite(c);
+        const std::array<float, 3> aim{0.f, 1.3f, -0.4f}; // target (0.1, 2.5, -0.4) - the hip (0.1, 1.2, 0)
+        const float dl = len({0, 0, 0}, aim);
+        bool aimed = true;
+        for (int k = 0; k < 3; ++k) aimed = aimed && std::abs((f_foot[static_cast<std::size_t>(k)] - f_hip[static_cast<std::size_t>(k)]) / len(f_hip, f_foot) - aim[static_cast<std::size_t>(k)] / dl) < 1e-3f;
+        check(finite && std::abs(len(f_hip, f_foot) - 1.0f) < 1e-3f && aimed, "an unreachable target clamps to full stretch, pointing at it");
+    }
     // 5. the bundle
     {
         std::error_code ec;
@@ -211,6 +287,12 @@ int main() {
         plain.skin->inverse_bind.resize(3);
         save_skater_model(plain, file);
         check(load_skater_model(file).skin->rest.empty(), "a bundle without one reads as before");
+        built.model.skin->ik = false;
+        save_skater_model(built.model, file);
+        check(load_skater_model(file).skin->ik == false, "the bundle keeps the ik flag (S3RST01's trailing byte)");
+        built.model.skin->ik = true;
+        save_skater_model(built.model, file);
+        check(load_skater_model(file).skin->ik == true, "the bundle keeps ik on");
         fs::remove(file, ec);
     }
     // 6. a glb whose numbers would wrap the size sums is refused: a stride of 2^63 (3 points: it read far outside the file), and a

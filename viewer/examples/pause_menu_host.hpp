@@ -30,6 +30,7 @@
 #include "skate3/assets/skate2_world.hpp" // ==== Free Play characters ==== find_skate2_data()
 #include "skate3/assets/skate1_data.hpp" // ==== Free Play characters ==== Skate 1's marquee.big recipes (Skate 1 Skaters category)
 #include "skate3/assets/skate1_world.hpp" // ==== Free Play characters ==== find_skate1_data()
+#include "skate3/assets/full_character.hpp" // ==== Free Play characters ==== full characters (Custom Skaters category)
 #include "skate3/assets/crossbar_menu.hpp"
 #include "skate3/assets/challenge_map.hpp"
 #include "skate3/assets/mission_entry.hpp"
@@ -4524,7 +4525,7 @@ private:
                 }
             }
             const auto append_group=[&](auto& rows,std::u16string title){if(rows.empty())return;std::sort(rows.begin(),rows.end(),[](const auto& a,const auto& b){return a.name<b.name;});spawn_model.rows.push_back({"",std::move(title),true,false});for(auto& row:rows)spawn_model.rows.push_back(std::move(row));};
-            append_group(pros,u"Pro Skaters:");append_group(others,u"Other Skaters:");append_group(custom,u"Custom Skaters:");
+            append_group(pros,u"Pro Skaters:");append_group(others,u"Other Skaters:");
             // ==== special skaters ==== characters in marquee.big not in the retail roster (big_black, story characters,
             // specials). They build from marquee.big like the pros (marquee_character -> marquee_recipe_model).
             {
@@ -4547,6 +4548,21 @@ private:
                 }
                 append_group(special,u"Special Skaters:");
             }
+            // ==== custom skaters ==== the Custom Skaters category sits here, after Special Skaters and before the Skate 1 / 2
+            // categories (user 2026-12-22). Alongside the .s3skater bundles scanned above, the installed full characters (a
+            // cosmetics pack's "character": true glb, Edit Skater > Body Mods > Characters) are listed too: "fc:<16 hex id>" rows
+            // that freeplay_row_model() / marquee_character() route to the cached glb build (full_character_skater.hpp).
+            for(const auto& c : assets::full_characters()) {
+                char hex[17];
+                std::snprintf(hex,sizeof hex,"%016llx",static_cast<unsigned long long>(c.id));
+                const std::string recipe="fc:"+std::string(hex);
+                if(roster_recipes.count(recipe))continue;
+                roster_recipes.insert(recipe);
+                assets::SpawnSkaterModel::Row row;row.recipe=recipe;row.regular_stance=true;
+                row.name=text16(c.name);row.enabled=true;
+                custom.push_back(std::move(row));
+            }
+            append_group(custom,u"Custom Skaters:");
             // ==== Skate 2 skaters ==== Skate 2's marquee roster from the player's Skate 2 data (skate2_data config /
             // SKATE2_DATA env), read at run time from Skate 2's own marquee.big. Recipes carry the "s2:" prefix so
             // freeplay_row_model() / marquee_character() route them to the Skate 2 builder (skate2_marquee_skater.hpp).

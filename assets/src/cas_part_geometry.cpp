@@ -651,6 +651,7 @@ void save_skater_model(const SkaterModel& model, const std::filesystem::path& pa
             scalar(static_cast<std::uint8_t>(skin.driven[j] ? 1 : 0));
             for (const float c : skin.rest[j]) scalar(c);
         }
+        scalar(static_cast<std::uint8_t>(skin.ik ? 1 : 0)); // ==== full characters ==== the foot / hand IK flag (absent in older bundles: on)
     }
     // Written beside the target and renamed over it, so a reader never sees half a skater.
     auto temporary = path;

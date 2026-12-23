@@ -500,6 +500,11 @@ CustomCosmeticPack parse_custom_cosmetic_pack(std::string_view info_json, const 
                     if (gender != "female" && gender != "male")
                         throw std::runtime_error("a \"character\" entry needs \"gender\": \"female\" or \"male\" (the game skeleton it is made on)");
                     c.female = gender == "female";
+                    if (const auto* ik = e.at("ik")) { // ==== full characters ==== the foot / hand IK toggle (the kit's Full Character panel; absent: on)
+                        const auto* ikb = std::get_if<bool>(&ik->v);
+                        if (!ikb) throw std::runtime_error("\"ik\" must be true or false");
+                        c.ik = *ikb;
+                    }
                     if (const auto thumb = text_field(e, "thumbnail"); !thumb.empty()) c.thumbnail = pack_file(root, thumb, "thumbnail");
                     c.key = text_field(e, "id");
                     if (c.key.empty()) c.key = lower(mesh);
@@ -755,7 +760,7 @@ std::size_t apply_custom_cosmetics(CasDb& db, std::span<const CustomCosmeticPack
     std::vector<FullCharacter> characters;
     for (const auto& pack : packs)
         for (const auto& e : pack.characters) {
-            FullCharacter c{pack.id, pack.name, e.key, e.name, full_character_id(pack.id, e.key), e.female, e.mesh, e.thumbnail};
+            FullCharacter c{pack.id, pack.name, e.key, e.name, full_character_id(pack.id, e.key), e.female, e.ik, e.mesh, e.thumbnail};
             if (std::any_of(characters.begin(), characters.end(), [&](const auto& o) { return o.id == c.id; })) continue;
             if (log) log->push_back("loaded " + pack.id + " \"" + c.name + "\": a full character (" + (c.female ? "female" : "male") + " skeleton, " +
                                     c.mesh.filename().string() + "), id 0x" + hex16(c.id));
