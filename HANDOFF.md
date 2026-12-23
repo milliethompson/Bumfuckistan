@@ -22,6 +22,15 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+UPSTREAM MERGE: RENDER VIDEO EXPORT ENDING + SHADER SAFE MODE (2026-12-23, branch main; user's 30-minute watcher, second fire).
+- Merged upstream/main 5665de96 (Render Video: the export ends when the video is written) and f91263c9 (Shader Safe Mode only after
+  a crash, or two endings in a row — new render/shader_safe_mode.hpp, vk_renderer.cpp, rendering_tests.cpp; upstream wrote no new
+  HANDOFF entries for these). Auto-merged clean; both sides verified (fork's per-bone RETAIL_HANDS + Custom Skaters beside
+  upstream's safe-mode code).
+- Checked: skate3_deck_viewer + skate3_rendering_tests built clean from the merged tree; ctest rendering_scene / gpu_card_limits /
+  puppet_board / challenge_packs / party_play_setup_units / full_character / no_new_private_reads. Main exe deployed as
+  "merge-safe-mode-render-video". NOT checked: a full all-targets build; in game.
+- State: merge commit e8d7143d + this entry pushed to origin main.
 UPSTREAM MERGE: GRAPHICS CARD COMPATIBILITY SWEEP (2026-12-23, branch main; user's 30-minute watcher, first fire).
 - Merged upstream/main's 13-commit batch (c656a819..59962a73): GPU card limits tested against 28 real cards (render/card_limits.hpp,
   tests/rendering/gpu_card_limits_tests.cpp + gpu_cards.tsv, research/GPU_COMPATIBILITY.md), lost-card handling on any brand, AMD/Intel
