@@ -315,6 +315,28 @@ have weird lighting issues", a dark, flat shot at a Skate 1 pool)
   and Skate 2's decal treatment (visual_material_flags::skate2_decal: map.vert's relative pull toward the eye, the 16 / 255 alpha
   test). HOST bridge: the pull is 2e-4 of the depth in this reverse-Z buffer, not Skate 1's formula (its near plane is not known);
   INFERRED: the blend (the decal pass's own states are not read).
+- Lit signs at night (2026-12-25; found beside the X Games screens: the EXPN board was dull grey at night with the Graphics Overhaul, bright
+  white without it). HOST rule, research/modding/NEON_SIGNS.md: a sign whose pixel program is unlit keeps its own light in the Overhaul
+  (`visual_material_flags::host_emissive`). It looked for Skate 2 / 3's collection names (`incandescent.*`); Skate 1's materials are named
+  `model_<collection>`, so its signs took the night sky's tint as a wall does (with Dynamic Lighting on, the tickers only the live light's
+  and the lamps' colour: they bind a lightmap and their program has no exposure to dim). Now known by the effect (`__skate1_effect`;
+  renderer/src/visual_map.cpp skate1_lit_sign). RECOVERED, what the disc's compiled programs sample (render.big):
+
+  | effect | samples | materials | what |
+  | --- | --- | --- | --- |
+  | incandescent | diffuse | 105 | roadside and underpass ad boards, the EXPN boards, tunnel lights, the inside of the three glass domes (not seen through their glass) |
+  | decalincandescentmap | diffuse, specular, cascade shadow | 26 | `incadcent_FinancialSigns`: the neon in shop windows (OPEN, Breakfast, Dinner) |
+  | transparentincandescent | diffuse | 3 | lit windows (already a light card, HOST family 43, on its own program) |
+  | diffuseanimmap | diffuse (the lightmap it binds is not read) | 14 | the stock and Matrix tickers, the X Games band |
+  | diffusevideo | diffuse, cascade shadow | 5 | the X Games and Matrix Plaza screens |
+
+  Not lamps: every program with `lightmap` / `lightmapLUTTexture` (decalmap, 331 materials: the name boards over the shops, CORALIE and
+  PIZZERIA too; five are named `Incadesent_FinancialAds`: the program decides, not the name); `diffuse` (118 materials, no lightmap either,
+  but they are grass, bins, mailboxes, concrete and black); the traffic lights (unlit, but Skate 3's take the night too).
+  Checked with hidden runs, before / after, the presets Driiftys Look, Moonlit Night, Sunny Day and the Overhaul off, `--fixed-camera` eye
+  look: arena `-5,-20,1950 -36,0,1903`, tickers `275,-33,650 268,-28,612`, shop windows `180,-33,590 203,-27,556`, a roadside board
+  `122,184,-1262 122,186.5,-1288`, underpass ad boards `1195,22.5,108 1195,23,95`. Overhaul off: 0 pixels differ where nothing scrolls, else
+  only the scrolling letters (the ticker's place depends on the run's timing).
 - NOT done: the other fields (ambient / lightmap colours, `sky_bloom_power_multiplier_base`, fog) that the lighting stand-in and
   the sky would need; `diffusevideo` (the video screens); transparent-pass meshes that lie on a wall, if any z-fight (none reported).
 

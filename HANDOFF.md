@@ -22,6 +22,27 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+SKATE 1'S LIT SIGNS KEEP THEIR LIGHT AT NIGHT WITH THE GRAPHICS OVERHAUL (2026-12-25, branch `claude/loving-archimedes-6fed91` from main
+  955397ef, worktree loving-archimedes-6fed91, side session; found while the X Games screens were made live: the EXPN board was dull grey at
+  night). research/SKATE1_WORLD.md 8 "Lit signs at night", research/modding/NEON_SIGNS.md.
+- Cause: the "neon at night" rule knew Skate 2's and 3's signs by name (`incandescent.*`). Skate 1's are named `model_...`, so they took the night
+  like a wall: the neon in shop windows, the ad boards, the arena's EXPN boards and screens. (The tickers only took the lamps' colour.)
+- Fix: `skate1_lit_sign` (renderer/src/visual_map.cpp) knows them by the effect they run. Five effects, picked from the disc's compiled programs:
+  none reads the lightmap. Signs whose program does (the shops' name boards: CORALIE, PIZZERIA) still go dark, as do bins and grass on the unlit
+  `diffuse` effect.
+- Checked: Release, all targets, no compiler warnings; ctest -E world_query_candidate 279 / 279 (waist_fit is skipped there, it passed with the
+  Skate 1 / 2 discs given); the new check in `rendering_scene` fails without the fix. Hidden runs of the old and the new exe (new: 0 validation messages):
+  arena, tickers, shop windows, a roadside board, an underpass, with Driiftys Look, Moonlit Night, Sunny Day and the Overhaul off.
+- Overhaul off: 0 pixels differ, but for the scrolling letters, which two runs of the old exe do not repeat either. By day: a sign loses the sky's
+  faint tint, no more. Skate 3 (DownTown) as before; Skate 2 as before, night and Overhaul off.
+- NOT checked: a real window, HDR, Performance Mode and the Weather mod in pictures (by code: no rain or snow on these signs now, as on Skate 3's).
+- Known: the name boards over the shops (CORALIE, PIZZERIA) stay dark at night, as the original lights them with the street. With the preset's heavy
+  fog far signs are dim, as Skate 3's.
+- When `claude/xgames-jumbotron-b56f2a` (the live screens) is merged: it marks those screens as lit too; both together do no harm.
+- TRAP met: with SKATE1_DATA set, `online_places_retail` fails ("the Freeskate tab has Skate 1's San Van, sorted"): its list expects two places, the
+  disc brings all 22. Not from this; without the variable it passes.
+- State: one local commit on the branch. NOT pushed: the user has not said so. GitHub main has moved since (the Skate 1 shirts): merge it first.
+
 SKATE 2'S AND SKATE 1'S TROUSERS NO LONGER CLIP AT THE WAIST, BELTS SIT ON THEM (2026-12-25, branch `claude/s1-s2-waists-f74171` from main
   f89f7352, worktree s1-s2-waists-f74171, side session; user: "make sure all the skate 1 and 2 pants dont do that thing where they like clip on the
   skaters waist and u can see where the bottom of the torso is", "make sure the belts also move so that they fit on the skate 1 jeans", "i dont

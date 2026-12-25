@@ -39,6 +39,15 @@ bool retail_material_culls_back(std::string_view name) {
     return std::find(std::begin(culled), std::end(culled), name) != std::end(culled);
 }
 
+// ==== neon at night ==== Skate 1's own lit signs, by the effect its material runs (its materials are named model_<collection>).
+// RECOVERED from the disc's compiled pixel programs and their source (research/SKATE1_WORLD.md 8): none of these samples the lightmap.
+// Its other programs without one stay out: `diffuse` draws grass, bins and concrete, the traffic lights stay as Skate 3's.
+static bool skate1_lit_sign(const assets::RetailMaterial& m) {
+    static constexpr std::string_view lit[] = {"incandescent", "decalincandescentmap", "transparentincandescent", "diffuseanimmap", "diffusevideo"};
+    const auto* effect = m.parameter("__skate1_effect");
+    return effect && !effect->values.empty() && std::find(std::begin(lit), std::end(lit), effect->values.front()) != std::end(lit);
+}
+
 Plant plant_kind(std::string_view diffuse, bool card, bool tree_effect) {
     std::string name(diffuse);
     std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -260,7 +269,7 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
         // light level. HOST: the Graphics Overhaul's night sky scales every world pixel by the sky's level (map.frag host_sky_tint),
         // which turned the neon off at night; host_emissive keeps a sign's own light out of the sky tint, Dynamic Lighting, the lamp
         // light and the lamp-head glow, as a custom map's emission already is.
-        if (m.retail->shader.starts_with("incandescent.")) v.flags |= visual_material_flags::host_emissive;
+        if (m.retail->shader.starts_with("incandescent.") || skate1_lit_sign(*m.retail)) v.flags |= visual_material_flags::host_emissive;
         // ==== neon at night ==== retail neon pages TU3 draws with a lit program (environmentsimple.alphatest), found by exporting every
         // sign texture of University / DownTown / Industrial (research/modding/NEON_SIGNS.md): obj_Signs_GL_UN_CCshops_02 (the
         // OPEN / LUNCH / GATE ABCD tubes on black, University and DownTown) and obj_SignsAds_SP_DT_JorgenBrwRed_01 (the red BREWERY

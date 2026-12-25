@@ -371,7 +371,7 @@ window's. It is `performance_mode` in `config.ini` and the launcher's game setti
     Trunks keep their colour, the leaves keep moving, and no season takes the leaves off the trees.
   - **Subsurface Skin** softens the transitions from light to shadow on skin. Thin edges such as ears and fingers pick up a reddish tint from backlighting.
   - **Neon signs** keep their glow at night: the retail lit signs (every `incandescent` material: neon, backlit signs, the stadium
-    ticker, video screens) are drawn at their own brightness whatever the sky, and the neon tubes of the two sign pages drawn as
+    ticker, video screens; on Skate 1's map its shop neon, lit ad boards, tickers and big screens) are drawn at their own brightness whatever the sky, and the neon tubes of the two sign pages drawn as
     plain walls (University's OPEN / LUNCH / GATE page, DownTown's BREWERY) show at their own colour. Not a setting.
   - **Neon Indicators** give challenge arrows, race markers and other location guides a tube glow. Nearby surfaces and characters catch their colour. The indicators follow the HUD glow colour where applicable. Light Bloom sets the halo strength.
 - **Editing Tools** holds Lamp Editor and Glow Painter. Lamp Editor works with placed lights. Glow Painter adds emission to textures.
