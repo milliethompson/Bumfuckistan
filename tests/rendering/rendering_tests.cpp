@@ -999,6 +999,24 @@ void test_incandescent_keeps_own_light() {
     const auto first_data=build_visual_map(first);
     require(first_data.materials[1].family==host_family_light_card&&first_data.materials[2].family==host_family_light_card&&
             first_data.materials[3].family!=host_family_light_card,"Skate 1's flares and light cones are light cards");
+    // Skate 1's lit signs, known by their effect: the big posters, the shop signs, lit windows, the tickers, the big screens. Its painted
+    // signs (decalmap takes the lightmap), its unlit bins and grass (diffuse) and a wall still take the night
+    assets::SkateMap signs;
+    const char* sign_effects[]={"incandescent","decalincandescentmap","transparentincandescent","diffuseanimmap","diffusevideo","decalmap","diffuse","lightmap"};
+    signs.materials.resize(std::size(sign_effects)+1);
+    for(std::size_t i=0;i<std::size(sign_effects);++i){auto& r=signs.materials[i].retail.emplace();r.shader="model_test";r.parameters.push_back({"__skate1_effect",{sign_effects[i]}});}
+    signs.materials.back().retail.emplace().shader="model_test"; // no effect known: a wall
+    const auto sign_data=build_visual_map(signs);
+    for(std::size_t i=0;i<signs.materials.size();++i)require(((sign_data.materials[i+1].flags&visual_material_flags::host_emissive)!=0u)==(i<5),"Skate 1's lit signs, and only they, keep their own light at night");
+    // a video screen of any game (its albedo is the frame before) is known on the plain path; the sign beside it is not one
+    assets::SkateMap arena;arena.materials.resize(3);arena.textures.resize(1);
+    require(assets::video_screen_texture(arena,640,360)==2u&&assets::video_screen_texture(arena,1152,640)==2u,"One screen picture a map");
+    for(std::size_t i=0;i<3;++i){arena.materials[i].textures[0]=i==1?1u:2u;arena.materials[i].textures[1]=1u;}
+    arena.materials[0].retail.emplace().shader="model_xgamesdiffusevideo";arena.materials[1].retail.emplace().shader="model_xgamesincandescent";
+    const auto arena_data=build_visual_map(arena);
+    require(arena_data.materials[1].family==host_family_video_screen&&arena_data.materials[1].albedo==2u&&
+            arena_data.materials[2].family!=host_family_video_screen&&arena_data.materials[3].family==host_family_video_screen,"The screens, not the signs, show the frame before");
+    require(arena_data.materials[1].lightmap==0u&&arena_data.materials[2].lightmap==1u,"A screen is its own light: no lightmap over it");
 }
 // research/TREE_ANIMATION.md: a treeanimate material sways only with its native bank (m_params rows) and decoded weights.
 void test_tree_animate_material() {

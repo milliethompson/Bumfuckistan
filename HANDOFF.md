@@ -22,6 +22,50 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+UPSTREAM MERGE: SKATE 1 LIT SIGNS AT NIGHT + LIVE BIG SCREENS (2026-12-26, branch main; user: "theres been some new commits to the s3ce repo, merge, build and push pls").
+- Merge commit (below): upstream f9f309c9 — 5 commits, 16 files. Skate 1's lit signs keep their light at night with the Graphics Overhaul (skate1_lit_sign in visual_map.cpp knows them by the effect they run, not by name); Skate 1's big screens show the live picture (X Games, Matrix Plaza). Touches assets skate1_world/skate_map/world_district, renderer visual_map, viewer retail_world/skate1_programs.inc, tests/rendering.
+- Conflict: HANDOFF.md only (upstream's entries above ours, no markers). Code auto-merged — skate1_world.cpp overlapped the map-sounds merge cleanly. Fork lines verified: 'unmapped stay at rest', living_world x9, hat_off_skull x2.
+- Checked: skate3_deck_viewer rebuilt (exe verified: 'lit sign' present, living_world x36, 'unmapped stay at rest', 'CAS Skate 1 Hat', 'Video Settings' x26 all intact) and deployed (stamp merge-skate1-lit-signs-live-screens); 16 test targets rebuilt; ctest 19/19 relevant passed (rendering_scene covering the changed rendering_tests/skate1_world_tests, world_dmos_census, old_city_ambience/emitters, ambience_pcm, world_ambience_state, edit_skater_host, playtest_config_exposure, foot_ik x3, living_world x2, puppet_board, full_character, foreign/custom_cosmetics, weather_system, mods_builtin); check_private_reads 170 known / 0 new. Launcher untouched by this merge (no launcher files changed) — not rebuilt. NOT checked: full all-targets build, in game.
+- State: pushed to origin main.
+SKATE 1'S LIT SIGNS KEEP THEIR LIGHT AT NIGHT WITH THE GRAPHICS OVERHAUL (2026-12-25, branch `claude/loving-archimedes-6fed91` from main
+  955397ef, worktree loving-archimedes-6fed91, side session; found while the X Games screens were made live: the EXPN board was dull grey at
+  night). research/SKATE1_WORLD.md 8 "Lit signs at night", research/modding/NEON_SIGNS.md.
+- Cause: the "neon at night" rule knew Skate 2's and 3's signs by name (`incandescent.*`). Skate 1's are named `model_...`, so they took the night
+  like a wall: the neon in shop windows, the ad boards, the arena's EXPN boards and screens. (The tickers only took the lamps' colour.)
+- Fix: `skate1_lit_sign` (renderer/src/visual_map.cpp) knows them by the effect they run. Five effects, picked from the disc's compiled programs:
+  none reads the lightmap. Signs whose program does (the shops' name boards: CORALIE, PIZZERIA) still go dark, as do bins and grass on the unlit
+  `diffuse` effect.
+- Checked: Release, all targets, no compiler warnings; ctest -E world_query_candidate 279 / 279 (waist_fit is skipped there, it passed with the
+  Skate 1 / 2 discs given); the new check in `rendering_scene` fails without the fix. Hidden runs of the old and the new exe (new: 0 validation messages):
+  arena, tickers, shop windows, a roadside board, an underpass, with Driiftys Look, Moonlit Night, Sunny Day and the Overhaul off.
+- Overhaul off: 0 pixels differ, but for the scrolling letters, which two runs of the old exe do not repeat either. By day: a sign loses the sky's
+  faint tint, no more. Skate 3 (DownTown) as before; Skate 2 as before, night and Overhaul off.
+- NOT checked: a real window, HDR, Performance Mode and the Weather mod in pictures (by code: no rain or snow on these signs now, as on Skate 3's).
+- Known: the name boards over the shops (CORALIE, PIZZERIA) stay dark at night, as the original lights them with the street. With the preset's heavy
+  fog far signs are dim, as Skate 3's.
+- Merged with the live big screens (0c93995c): `show_skate1_video_screen` marks those screens as lit too; the two agree.
+- On the merged version: ctest 286 / 286 (collar_fit and waist_fit with the discs), night pictures of the arena, the board and the shops again.
+- State: on GitHub main (2026-12-26; user: "Push it"), merged with 0c93995c. In no playtest yet; the user has not tried it in the game.
+
+SKATE 1'S BIG SCREENS SHOW THE LIVE PICTURE: X GAMES ARENA AND MATRIX PLAZA (2026-12-25, branch `claude/xgames-jumbotron-b56f2a` from main
+  f00507de, worktree xgames-jumbotron-b56f2a, side session; user, a picture of the X Games screen: "make dees work this aint rite blud issa
+  jumbotron"). research/SKATE1_WORLD.md 8c, research/SHADER_LEAN.md 16.
+- Cause: the port drew the screens' own texture, a placeholder (the X GAMES logo; plain concrete at Matrix Plaza, under its "WARNING! TRESPASSER"
+  sign). RECOVERED from the retail disc's code: the game gives every `diffusevideo` material its 640 x 360 copy of the finished frame, before the
+  HUD. So they show the frame before now, all five meshes. The EXPN boards and the ticker are signs in the original: unchanged.
+- One helper for every game's screens (`assets::video_screen_texture`). Same fault, fixed with it: in Performance Mode (and on the first-boot
+  shaders) Skate 3's park screens showed EA's "JUMBO TRON TEMP" and Skate 2's arena screens were black.
+- Checked: all targets, no warnings, ctest 277 / 277; hidden runs, 0 validation messages: before / after of the user's view, the hanging cube, the
+  stands, Matrix Plaza; skating; the Replay Editor; HDR on; Performance Mode; the stand-in shaders; the Overhaul with Driiftys Look; Skate 2's
+  arena and Maloof Money Cup in both modes. GPU at 2560 x 1440: 1.21 ms a frame before, 1.28 after, on
+  Skate 1's map only (maps without a screen copy nothing, the other games' screens did before).
+- NOT checked: a camera photo of the skater (by code: it shows the last frame), a real window or controller, Skate It's X Games (its disc is not on
+  this PC; only the shared helper changed there), side by side with the real Skate 1.
+- Not ported: the small skate. watermark the original lays over that copy.
+- Seen, not changed: with the Overhaul at night Skate 1's lit signs (seen: the EXPN board) go dark with the walls; Skate 3's neon keeps its light.
+- Play it: `.TESTING_BUILDS\xgames-jumbotron.bat` in the main checkout (starts in the arena; own profile, offline).
+- State: 1c27a994, joined with GitHub main 36ebd1c7 and pushed to main 2026-12-26 (user: "Yes, push it").
+  Joined: all targets, no warnings, ctest 286 / 286, the arena seen again, 0 validation messages. The user has not said whether they tried it.
 DAYTRIAN'S SIX BRANCHES MERGED (2026-12-26, branch main; user: "can u do all 6 then").
 - Merged, in order: hats (48994e2a), shaders (4cd81b30), edit-skater (3b055f43), map-sounds (26c2e8b6), video-settings (13553502), launcher-redesign (0d588db7) — all based on upstream 36ebd1c7, the commit of the merge below. What they add: S1/marquee hats fit S3's head (hat_off_skull, fit_skate1_hat); map shaders cut to what's needed and compiled side by side; Edit Skater opens/closes faster; S1/S2 maps play their placed sounds and ambience; the launcher's picture settings as the in-game Video Settings movie (Display/Graphics/Frame Rate/HDR tabs); the launcher redesign (categorized Settings > Game, skater doing lines on the start page).
 - Conflicts: only launcher/gui/game_settings_panel.py (his categorized layout vs our single-scroll + Billboards). Resolved taking his structure, re-adding the fork's Billboards section as its own category group; living_world/world_dmos/vulkan/gpu_limit rows auto-merged into his key lists. Cross-branch alignment so his video-settings test and redesign agree with the game's own Video Settings row names: TITLES performance_mode -> "Performance Mode", background_fps -> "Background FPS"; test expectations updated ("Resolution", "Background FPS"); the every-setting-in-one-category test skips the Billboards file pickers (not config keys).
@@ -62,6 +106,7 @@ PLAYTEST 451645 (2026-12-25, CE main 080ff7aa; user: "make sure all finished shi
 - Checked: Release build of all targets 0 warnings, ctest 283 of 283 (-E world_query_candidate), launcher tests 317 of 317, the .sig against both exes, sign-in to a local
   0.3.8 and a local 0.3.9 server.
 - NOT checked: this exe in a running game, a tattoo and a custom texture together by eye, two games together, the official server.
+
 SKATE 1 SHIRTS: TORN COLLARS AND BULGES AT THE WAIST (2026-12-25, branch `claude/s1-shirt-collars-d63a3c` from f00507de, worktree
   s1-shirt-collars-d63a3c, side session; user: "can u fix the collar on the skate 1 shirts asap", "at the waist on a lot of the skate1 shirts
   it kinda bulges out under the arms", "dont worry about the hoodies or nun"). research/CREATE_A_SKATER.md "Skate 1's shirts".
