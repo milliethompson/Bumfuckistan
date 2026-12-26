@@ -27,6 +27,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace skate3::assets {
@@ -59,6 +60,16 @@ struct ForeignCas {
     // <recipe>/<slot>/ (the model's path_dir), its textures data/content/marquee/texture/ (CasSources::read looks there for a texture
     // Skate 3's createacharacter.big does not hold)
     std::shared_ptr<const BigArchive> archive;
+    bool marquee = false;                        // ==== marquee items ==== a game's marquee characters' items (archive is its marquee.big)
+    // ==== marquee items of Skate 2 / Skate 1 ==== their part files are named under `prefix` ("data/s2mq/" for data/content/marquee/) and
+    // their textures carry ids of their own (`textures`: that id -> the path in archive or big), so nothing clashes with Skate 3's files
+    // of the same names
+    std::string prefix;
+    std::unordered_map<std::uint64_t, std::string> textures;
+    // ==== marquee items ==== Skate 2's / Skate 1's cloth: its game's ropa2.big, and its effects' ids here (the r2b's own key under
+    // the game's marker, foreign_model_id) -> their paths there (ropa::Store::effect reads them)
+    std::shared_ptr<const BigArchive> cloth;
+    std::unordered_map<std::uint64_t, std::string> cloth_keys;
     std::shared_ptr<const Skate2Big> thumbnails; // Skate 2's data/fe/cas.big (item pictures); none for Skate 1
     std::vector<std::uint64_t> models;           // the models offered as parts, merged ids, file order
     std::string summary;                         // one log line
@@ -110,8 +121,25 @@ std::string foreign_item_name(std::string_view model, std::string_view variant);
 // item (a pro in stock jeans): left out. Body skins (heads, arms, legs, eyes, eye shadow), the skeleton character and the scene props of
 // the z_ recipes are not offered. A part's model name becomes "<character>_<part>" (the picture's name; marquee_item_name its words).
 // `read_skate3`: a file of Skate 3's own archives (the arm / leg cuts measured). Not set up (no marquee.big): nullopt, logged.
+// `source` skate2 / skate1: that game's marquee.big (user 2026-12-24), `game_big` its createacharacter.big (textures the two share). Their
+// models keep that game's marker (a player without it, or an older build, takes them as that game's items) and carry the attribute
+// "Marquee" as Skate 3's do; their material and texture ids are their own. Skate 2 has the same recipe layout; Skate 1's characters wear
+// one welded "Leg" outfit, offered as its pants, shoes and hat ("MarqueePiece", cut_marquee_piece) and, where a cap is welded to a haircut,
+// its two meshes apart ("MarqueeMesh"). The parts already offered elsewhere are left out (marquee_repeats.hpp).
 std::optional<ForeignCas> open_marquee_cas(CasDb& into, const std::filesystem::path& marquee_big,
-                                           const std::function<std::optional<std::vector<std::uint8_t>>(const std::string&)>& read_skate3);
+                                           const std::function<std::optional<std::vector<std::uint8_t>>(const std::string&)>& read_skate3,
+                                           CosmeticSource source = CosmeticSource::marquee, std::shared_ptr<const Skate2Big> game_big = {});
+// A piece of a Skate 1 outfit mesh ("pants", "shoes", "hat"): its connected pieces of that kind kept, everything else (arms, neck,
+// undershirts) taken out, the vertices packed. Told apart by where they sit: shoes end below 16 cm, hats start above 1.5 m, pants reach
+// within 25 cm of the middle and end at the waist (a shorts piece sewn to a top is cut at 1.1 m). Returns the triangles kept.
+std::size_t cut_marquee_piece(CasPartGeometry& geometry, std::string_view piece);
+// A part of `model` from its file (`bytes`): the one mesh of it the model names ("MarqueeMesh"), cut to its piece ("MarqueePiece").
+// Throws as read_cas_part_geometry does.
+// A Skate 2 / Skate 1 marquee part of `f` with cloth: its model_key made its effect's id there (f.cloth_keys). Skate 2's key is the
+// model header's id, as Skate 3's; a Skate 1 part file has no such header: its key is the first 8-aligned value in its first 4 KB
+// that names an effect.
+void marquee_cloth_key(const ForeignCas& f, std::span<const std::uint8_t> bytes, CasPartGeometry& geometry);
+CasPartGeometry read_model_geometry(std::span<const std::uint8_t> bytes, const CasDbModel& model, std::string_view slot, bool hair_uv2 = true);
 // "eric_koston_eric_koston_shirt" -> "Eric Koston Shirt", "cuz_can_popcan" -> "Cuz Pop Can", "ai_skater_03_shirt" -> "Skater 3 Shirt"
 std::string marquee_item_name(std::string_view model_name);
 // A marquee board's map laid out for Skate 3's deck. A marquee board is one mesh (deck, trucks, wheels) on one atlas (grip, graphic, ply,
@@ -162,13 +190,25 @@ std::size_t push_outside(CasPartGeometry& top, const CasPartGeometry& body, floa
 // (Skate 1's) takes the body's first (transfer_morphs, "fat_from_body" / "thin_from_body"). Returns the points moved per shape.
 struct GarmentFit { std::size_t base = 0, fat = 0, thin = 0; bool transferred = false; };
 GarmentFit fit_garment(CasPartGeometry& top, std::span<const CasPartGeometry* const> body, float margin = 0.003f, float reach = 0.05f);
+// ==== collars ==== (user 2026-12-25: "can u fix the collar on the skate 1 shirts") the same for a Skate 2 / Skate 1 top of Create-A-Skater. Its
+// collar, lapels, placket and hood are cloth folded over cloth: fit_garment moves each point along its own normal, so the two sides of a fold and
+// its edge went different ways (torn, stair-stepped collars) and the shirt came up through the leaf over it. From the chest up (y 1.20, in
+// full at 1.32) each point moves by the average move round it instead (a `bell`-wide falloff, as fit_garment_layered), so all layers go
+// together and keep Skate 1's shape; so do the ends of Body Shape. Below it is fit_garment's. Returns its counts.
+GarmentFit fit_garment_collar(CasPartGeometry& top, std::span<const CasPartGeometry* const> body, float bell = 0.02f);
+// The head's neck flap (Skate 3's head reaches down onto the chest) under such a top: its points up to 2.5 cm out through the cloth, or closer
+// behind it than 3 mm, are put 3 mm behind it, at the base shape and at both ends of Body Shape ("fat_fit", "thin_fit"). (Cut away as under
+// marquee tops, one looked through between the neck and the collar, and a triangle with a corner in the opening stayed as a sliver of
+// skin beside it.) Returns the points moved.
+std::size_t tuck_neck_flap(CasPartGeometry& head, const CasPartGeometry& top);
 // ==== marquee items ==== the same for a top of several layers in one mesh (a marquee jacket or flannel with the character's own tee
 // inside it, a hoodie over a tee): fit_garment pushed each point out to the same 3 mm shell, the tee and the lining over it came to lie
 // on one another and showed through each other (user 2026-12-02: Navarette's jacket lining through his tee as a grey print, "clipping
 // top of the chest", "small clipping of undershirt"). The fit is made on a copy, and each point then moves by the moves of the points
 // near it (a `bell`-wide falloff, normalised where moves crowd, fading where none are): a layer over a pushed one goes out with it.
 // Its body-shape targets are the copy's. Returns fit_garment's counts.
-GarmentFit fit_garment_layered(CasPartGeometry& top, std::span<const CasPartGeometry* const> body, float bell = 0.02f);
+// `most` (shorts, under 0.1 m): a point pushed further than that, or toward the other leg, is left, and none goes up or down.
+GarmentFit fit_garment_layered(CasPartGeometry& top, std::span<const CasPartGeometry* const> body, float bell = 0.02f, float most = 0.2f);
 // ==== marquee items ==== a layer of a marquee top that its outer layer hides all but its edges (Ryan Gallant's tee inside his zipped
 // hoodie showed only as a white strip under the hem and at the neck: user 2026-12-02 "doesnt need undershirt") is dropped: the map's
 // islands (triangles sharing corners; the tee is sewn to the hoodie by position), each one's points looked at straight out from the body's axis (horizontally, from the middle
@@ -232,12 +272,15 @@ BackpackFit fit_marquee_backpack(CasPartGeometry& bag, std::span<const CasPartGe
 // direction into what the hat leaves less `room`, so its layers keep their order; over the hat's lowest `edge` bins (its band) the
 // squeeze fades in from none at the edge, so a cut runs on through the band's underside and out under it as it is. `head`: the
 // skater's head (nullptr: the hair's own inside is the floor).
+// No bare skin in a snapback's opening (user 2026-12-23: "make it not have bold spot"): round it the hair keeps 2 mm off the skull (the
+// cap's lining runs into the head there). `hat_cut`: a cut made for under a hat (Skate 1's) is not pressed; where it stops short of the
+// opening's top it is drawn up along the skull until it ends under the crown, and it stays as it is under a hat without an opening.
 // Returns the points moved, the largest move (m), and the points outside the hat's inside before / after.
 struct HairUnderHatFit {
     std::size_t moved = 0, covered_bins = 0, outside_before = 0, outside_after = 0;
     float largest = 0.f;
 };
-HairUnderHatFit fit_hair_under_hat(CasPartGeometry& hair, const CasPartGeometry& hat, const CasPartGeometry* head, float room = 0.004f, int edge = 3);
+HairUnderHatFit fit_hair_under_hat(CasPartGeometry& hair, const CasPartGeometry& hat, const CasPartGeometry* head, float room = 0.004f, int edge = 3, bool hat_cut = false);
 // How far a garment stands out past Skate 3's body (foreign_cosmetics_tests INFO MARQUEE LOOSE): its outline in 2 cm bands of height
 // over the body's middle (a top waist to chest, front to back only: its sleeves hang beside the torso in the bind pose; pants thigh to
 // shin, each leg apart when `legs`), the 90th centile of its points' distance from the middle of `reference` (Skate 3's bare torso
@@ -252,28 +295,84 @@ float measure_garment_excess(const CasPartGeometry& garment, const CasPartGeomet
 // A sleeve point (weighted mostly to the arm joints) looks only at the arms (slot "Arm"), at least 6 / 12 cm out (a loose sleeve hangs
 // off the arm), any other only at the rest: by nearest surface alone the back of a sleeve took the torso's weights and the arm swung
 // through it. A joint the top had no weight on joins its table with the body's bind. Returns how many points changed.
-std::size_t transfer_skin_weights(CasPartGeometry& top, std::span<const CasPartGeometry* const> body, float full = 0.03f, float none = 0.07f);
+// `most`: how much of it each point takes at most (0 .. 1; empty: all).
+std::size_t transfer_skin_weights(CasPartGeometry& top, std::span<const CasPartGeometry* const> body, float full = 0.03f, float none = 0.07f,
+                                  const std::function<float(std::size_t)>& most = {});
 // Skate 1's parts carry no body-shape targets Skate 3 drives (their own _bm1 / _bm3 / _bm7 / _bm9 are not read), so they kept their
 // shape when the Body Shape sliders changed Skate 3's (its undershirt then swelled through a Skate 1 shirt). `part` takes `reference`'s
 // fat_* / thin_* targets (cas_morph_weight: Body Shape fat / thin): each point the offsets of the closest point of the reference
 // (barycentric), as "fat_from_<reference>" / "thin_from_<reference>". A top takes Skate 3's undershirt's, pants and belts a pair of
 // Skate 3 pants'. Returns how many targets were made.
 std::size_t transfer_morphs(CasPartGeometry& part, const CasPartGeometry& reference, std::string_view reference_name);
-// Skate 1's hair is strand cards only: Skate 1 blended them (their density adds up) over a hairline painted on its own head. Skate 3
-// cuts hair at a threshold over a bare head, so where the strands thin out (the front) the forehead showed (user 2026-12-01: a scalp
-// layer, "if it's closer to the game"). The layer is `head`'s own scalp under the hair: each head triangle above the ears whose outward
-// ray meets a card within `reach` (Skate 1's fringes stand 3-6 cm off the head) or with a hair point within 2 cm (then one pass: gaps
-// between covered neighbours filled, lone specks dropped), copied `lift` out along the head's normals, both UV sets on `solid_uv`
-// (skate1_scalp_uv: solid hair in the cut's own map), skinned as the nearest hair point. A first version copied the cards lying on the
-// head instead: the front, where the cards stand off it, stayed bare. The strands draw over it; the Color row colours it. Returns
-// triangles added.
-std::size_t add_scalp_layer(CasPartGeometry& hair, const CasPartGeometry& head, std::array<float, 2> solid_uv, float lift = 0.0025f,
-                            float reach = 0.08f);
-// The texel a Skate 1 cut's scalp layer samples, from its diffuse map as the disc has it (the alpha is the cut-out): the middle of the
-// map's largest patch of opaque strands (alpha >= 200 all round, so it stays solid down the mips the patch survives), of those the one
-// whose grey is nearest the opaque strands' mean. The map is not changed (a corner painted solid showed on the cards that use it: dark
-// squares around an afro). nullopt when the map has no opaque texel.
-std::optional<std::array<float, 2>> skate1_scalp_uv(const SkateTexture& diffuse);
+// ==== marquee items ==== (2026-12-24) Skate 2's / Skate 1's low-worn trousers under Skate 3's shirts, which end higher than their own did: the
+// waist brought up to `reference`'s (a pair of Skate 3's), front and back, the cloth under it stretched over the hips. Returns how far.
+float raise_waist(CasPartGeometry& pants, const CasPartGeometry& reference);
+// The back of a trouser leg's hem kept outside the shoe worn under it (heels came through). Bind pose. Returns the points moved.
+std::size_t hem_over_shoes(CasPartGeometry& pants, const CasPartGeometry& shoes);
+// ==== waists ==== (HOST, user 2026-12-24: "make sure all the skate 1 and 2 pants dont do that thing where they like clip on the skaters waist and
+// u can see where the bottom of the torso is") Skate 2's / Skate 1's trousers on a skater put together. Skate 3's have a tall waistband its bare
+// torso ends inside; Skate 2's stand inside that torso and Skate 1's end below it, so its lower edge hung outside them or stood over a gap (no
+// back faces are drawn: the background showed through the body), and wide ones came out through the shirt. PROVISIONAL: every distance
+// here is by eye and by the tool that measures all pairs (tools/deck_viewer/waist_fit_tests.cpp), none is the games'.
+//
+// Whether a pair of arms has the belly to it (Skate 3's under a short tank top): it is then what the trousers meet, as a bare torso is.
+bool has_belly(const CasPartGeometry& arms, const CasPartGeometry& pants);
+// Whether a top goes down over their upper edge all round (a pack's crop top does not: the belly shows).
+bool covers_waist(const CasPartGeometry& top, const CasPartGeometry& pants);
+// Their waistband first, under a bare torso: out to the body where it is narrower (Skate 2's tight pairs pinched the belly), the 12 cm under
+// it with it, all layers alike, at the base shape and at each end of Body Shape. Returns the points moved, all three shapes together.
+std::size_t widen_waist(CasPartGeometry& pants, const CasPartGeometry& torso);
+// A bare torso: its lower edge made finer, lengthened 10 cm down into the trousers and kept inside them, easing back to its own shape over the
+// 6 cm above their waistband, at the base shape and at each end of Body Shape; it takes their skin weights there. The trousers stay
+// as they are. Returns the points added.
+std::size_t tuck_torso(CasPartGeometry& torso, const CasPartGeometry& pants);
+// The inside of their waistband under a bare torso (their triangles within 14 cm of its edge, facing in) and a floor of the same cloth 8 cm down:
+// wide ones stand off the skin, and from above one looked through them. Returns the triangles added.
+std::size_t line_waist(CasPartGeometry& pants);
+// A part with every point `by` further out along its own surface (what a garment is fitted over to have that much room).
+CasPartGeometry swollen(const CasPartGeometry& part, float by);
+// Shorts moving with the legs in them near those (transfer_skin_weights), each leg of theirs with its own: the inner hem of wide ones is
+// nearer the other thigh as they are modelled, went with that and stood out between the legs as a wing. Returns the points changed.
+std::size_t leg_weights(CasPartGeometry& shorts, const CasPartGeometry& legs);
+// Under a shirt their waist and lap move as `reference`'s (a pair of Skate 3's jeans): the skin weights of its nearest points on the upper 12 cm,
+// fading to their own over the next 12. Bent as their own game's body did, they came through Skate 3's shirts in a crouch. `as_waistband`
+// (under a bare torso): a point 12 cm under their edge as the jeans' 3 cm under theirs; most sit lower on the hips than the jeans, and
+// as those do at that height, at the lap, their waistband sank in at the fly in a crouch.
+// Returns the points changed.
+// `depth`: down to there in all (shorts: less, their legs move with the thighs in them).
+std::size_t waist_weights(CasPartGeometry& pants, const CasPartGeometry& reference, bool as_waistband = false, float depth = 0.24f);
+// A belt (user: "make sure the belts also move so that they fit on the skate 1 jeans") on the trousers worn: up or down to their waistband,
+// direction by direction (Skate 1's low jeans show boxers, and it sat on those; many pros' waists slant), then out where it sinks into them
+// or in where it stood off (their belt loops left out: it runs through those), and bending with them. On Skate 1's plain jeans, for
+// which it was made, it stays. `raise` false: never up (boxers that are one piece with the jeans). Returns the points changed.
+std::size_t belt_on(CasPartGeometry& belt, const CasPartGeometry& pants, bool raise = true);
+// The trousers (or a belt) under the clothes worn over them: pressed in to `room` inside what covers them (a tee, a jacket, the undershirt of an
+// open jacket) and, where they are hidden, to no wider than `reference` (Skate 3's jeans), so they stay under it in every pose as those
+// do; nowhere narrower than those, nor than the `leg` in them. Below the hem their outline widens again by 2 in 10 at most (user 2026-12-25: "i dont want the pants to spike out by the waist"),
+// evened out round the body. What nothing covers stays as it is. At the base shape and at each end of Body Shape. Returns the points
+// moved, all three shapes together.
+std::size_t press_under(CasPartGeometry& part, std::span<const CasPartGeometry* const> tops, const CasPartGeometry* reference = nullptr, float room = 0.005f, const CasPartGeometry* leg = nullptr);
+// A top that ends over their waist (Coach Frank's polo at the back, a short tank top's belly; 10 cm at most): there a strip of its own cloth
+// goes on from inside its hem down into them, as a shirt tucked in, where 36 degrees of the hem or more end so. Its own points stay. Returns the points added (0: it covers them).
+std::size_t close_hem(CasPartGeometry& top, const CasPartGeometry& pants);
+// ==== marquee items ==== (2026-12-24) the scalp under a Skate 2 / Skate 1 marquee cut. Those games painted the hair on each pro's own
+// scalp and laid the strands on it: on Skate 3's bare head the skin came through the strands at the crown and between them.
+// lift_hair_off_scalp: hair points inside the scalp, or less than 5 mm off it, brought 2.5 - 5 mm outside (their order kept). `head`: the
+// head as worn (its face targets at their weights). Returns how many moved.
+std::size_t lift_hair_off_scalp(CasPartGeometry& hair, const CasPartGeometry& head);
+// A patch of solid strands in a cut's own map: its middle and how far it reaches (UV). `alpha`: the cut-out map (its red), else the
+// diffuse map's alpha. The map's largest patch of opaque strands, of those the spot whose grey is nearest `shade` x the strands' mean
+// (the roots are darker than the lengths). nullopt when the map has no opaque texel.
+struct ScalpPatch {
+    std::array<float, 2> uv{}, reach{};
+};
+std::optional<ScalpPatch> hair_scalp_patch(const SkateTexture& diffuse, const SkateTexture* alpha = nullptr, float shade = 1.f);
+// The layer: `head`'s own scalp (above a line from the forehead's hairline over the ears to the nape) where the cut covers it (a ray out
+// of the head meets a card within `reach`, or a hair point lies within 2 cm; holes inside filled, lone specks dropped), copied `lift`
+// out, wearing `patch`, skinned to the head and following its targets by name. `worn`: that head at its targets' weights, to measure on.
+// It is part of the cut, so the hair colour colours it, and never part of its cloth. Returns triangles added.
+std::size_t add_scalp_layer(CasPartGeometry& hair, const CasPartGeometry& head, const CasPartGeometry& worn, const ScalpPatch& patch,
+                            float lift = 0.0012f, float reach = 0.05f);
 void skate1_normal_to_skate3(SkateTexture& normal);
 // A marquee cut's diffuse map (the pro's own hair colour) as a grey one the Hair colour tints, as Skate 3's hair maps are: its light
 // strands (the 95th percentile, 22 .. 220 of 255 across the pros) at one brightness, so black hair takes a light colour. Alpha kept.

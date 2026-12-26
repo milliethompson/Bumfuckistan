@@ -559,6 +559,7 @@ CustomCosmeticPack parse_custom_cosmetic_pack(std::string_view info_json, const 
             const auto image = text_field(e, "image_file");
             if (image.empty()) throw std::runtime_error("\"image_file\" is missing");
             item.image = pack_file(root, image, "image_file");
+            if (const auto worn = text_field(e, "worn_image_file"); !worn.empty()) item.worn_image = pack_file(root, worn, "worn_image_file"); // ==== worn decks ====
             if (const auto thumb = text_field(e, "thumbnail"); !thumb.empty()) {
                 try { item.thumbnail = pack_file(root, thumb, "thumbnail"); }
                 catch (const std::exception&) {} // the image stands in for a missing thumbnail
@@ -626,6 +627,7 @@ CustomCosmeticPack parse_custom_cosmetic_pack(std::string_view info_json, const 
                                              "brow_right, nose_left, nose_middle, nose_right, lip)");
                 if (item.slot != "Piercings") throw std::runtime_error("\"location\" is a piercing's place: it needs \"slot\": \"piercing\"");
             }
+            if (!item.worn_image.empty() && item.pbr) throw std::runtime_error("\"worn_image_file\" is for an item with the game's shading, not PBR maps or its own mesh");
             item.style_of = text_field(e, "style_of");
             if (const auto* over = e.at("over_clothes")) { // ==== props ==== over the worn top and trousers
                 const auto* b = std::get_if<bool>(&over->v);
@@ -864,6 +866,22 @@ std::size_t apply_packs(CasDb& db, std::span<const CustomCosmeticPack> packs, st
             auto& model_rw = db.models.at(model_id);
             for (auto& l : model_rw.lods)                    // LOD 0's first <matinst> offers it (the save recipe's decal check)
                 if (l.index == 0 && !l.instances.empty()) { l.instances[0].emplace_back(material, "ce_cosmetic_" + hex16(material)); break; }
+            // ==== worn decks ==== the in-game twin's material: the same with the scuffed picture. Only the slots Correct swaps going into the
+            // game (Assembler::game_twin: shoes, deck, wheels)
+            std::uint64_t worn_material = 0, worn_texture = 0;
+            if (!item.worn_image.empty()) {
+                if (model->slot != "SkateBoard" && model->slot != "SkateWheel" && model->slot != "Feet")
+                    say(where + "\"worn_image_file\" is for decks, wheels and shoes, not " + model->slot + " (left out)");
+                else if (const auto id = custom_cosmetic_material_id(pack.id, item.key + "\nworn", model_id); !db.materials.contains(id)) {
+                    worn_material = id;
+                    worn_texture = custom_cosmetic_texture_tag | (id & 0x0000FFFFFFFFFFFFull);
+                    CasDbMaterial worn = db.materials.at(material);
+                    for (auto& [channel, t] : worn.textures) if (channel == "diffuse") t = worn_texture;
+                    db.materials.emplace(id, std::move(worn));
+                    for (auto& l : model_rw.lods)
+                        if (l.index == 0 && !l.instances.empty()) { l.instances[0].emplace_back(id, "ce_cosmetic_" + hex16(id)); break; }
+                }
+            }
             // ==== wear styles ==== (HOST, user 2026-11-28: "if say someone picks like shortsleeve tshirt it default gives it the
             // alternate modes cause all of the different "modes" use the same uvs so having the same texture is fine") The base
             // variant's wear-style group as Edit Skater forms it (PartDb::wear_style_group, CreateSkaterScreen::wear_alternates:
@@ -931,6 +949,9 @@ std::size_t apply_packs(CasDb& db, std::span<const CustomCosmeticPack> packs, st
             c.base_material = base;
             c.material = material;
             c.texture = texture;
+            if (worn_material) c.worn_image = item.worn_image;
+            c.worn_material = worn_material;
+            c.worn_texture = worn_texture;
             c.model_name = model->name;
             c.maps = item.maps;
             c.pbr = item.pbr;
@@ -1025,6 +1046,7 @@ std::size_t apply_packs(CasDb& db, std::span<const CustomCosmeticPack> packs, st
             s.by_material[kept.material] = &kept;
             for (const auto& st : kept.styles) s.by_material[st.material] = &kept;
             s.by_texture[kept.texture] = &kept;
+            if (kept.worn_material) { s.by_material[kept.worn_material] = &kept; s.by_texture[kept.worn_texture] = &kept; }
         }
         for (auto& m : models) {
             const auto& kept = s.models.emplace_back(std::move(m));
@@ -1041,6 +1063,7 @@ std::size_t apply_packs(CasDb& db, std::span<const CustomCosmeticPack> packs, st
         r.by_material[r.items[i].material] = i;
         for (const auto& s : r.items[i].styles) r.by_material[s.material] = i; // its wear styles: the same item
         r.by_texture[r.items[i].texture] = i;
+        if (r.items[i].worn_material) { r.by_material[r.items[i].worn_material] = i; r.by_texture[r.items[i].worn_texture] = i; }
     }
     r.models = std::move(models);
     r.by_model.clear();
@@ -1097,7 +1120,15 @@ std::size_t add_custom_cosmetic_parts(cac::PartDb& parts) {
         // ==== props ==== a "style_of" entry: in its item's group, not its default (the grid shows the item, Edit Clothing the style)
         const auto group = "ce_cosmetic_" + (c.style_parent ? hex16(c.style_parent) : material),
                    thumbnail = std::string(custom_cosmetic_thumbnail_prefix) + material;
-        add_part(*base, material, group, c.style_parent == 0, thumbnail, &c);
+        if (c.worn_material && !parts.find(model, hex16(c.worn_material))) { // ==== worn decks ==== the pair, each the other's AlternateMaterialName
+            const cac::Part from = *base;
+            const auto twin = group + "_worn";
+            add_part(from, material, group, true, thumbnail, &c);
+            parts.parts.back().fields[cac::alternate_material_name] = parts.add_string(twin);
+            add_part(from, hex16(c.worn_material), twin, false, thumbnail, &c);
+            parts.parts.back().fields[cac::alternate_material_name] = parts.add_string(group);
+            parts.parts.back().flags[cac::is_used_in_game] = 1; // never listed
+        } else add_part(*base, material, group, c.style_parent == 0, thumbnail, &c);
         ++added;
         for (const auto& s : c.styles) // a style whose retail part is not in the table (a pack not installed) is left out
             if (const auto* style_base = parts.find(hex16(s.model), hex16(s.base_material));
@@ -1185,7 +1216,7 @@ std::optional<SkateTexture> load_custom_cosmetic_texture(std::uint64_t texture) 
     if (!is_custom_cosmetic_texture(texture)) return std::nullopt;
     const auto* item = custom_cosmetic_by_texture(texture); // this game's, else a received one (both kept in place)
     if (!item) return std::nullopt;
-    const std::filesystem::path image = item->image;
+    const std::filesystem::path image = item->worn_texture == texture ? item->worn_image : item->image; // ==== worn decks ====
     auto full = decode_image_file(image, 0, 0);
     if (!full) return std::nullopt;
     const auto w = pow2_floor(full->width, 2048), h = pow2_floor(full->height, 2048);
@@ -1206,6 +1237,17 @@ const CustomCosmetic* custom_cosmetic_by_texture(std::uint64_t texture) {
     std::lock_guard lock(s.mutex);
     const auto i = s.by_texture.find(texture);
     return i == s.by_texture.end() ? nullptr : i->second;
+}
+
+std::string without_worn_twins(std::string text) { // ==== worn decks ====
+    auto& r = registry();
+    std::lock_guard lock(r.mutex);
+    for (const auto& c : r.items) {
+        if (!c.worn_material) continue;
+        const auto worn = hex16(c.worn_material), clean = hex16(c.material);
+        for (auto at = text.find(worn); at != std::string::npos; at = text.find(worn, at + clean.size())) text.replace(at, worn.size(), clean);
+    }
+    return text;
 }
 
 void copy_custom_cosmetic_gloss(SkateTexture& image, const SkateTexture& retail) {
@@ -1239,8 +1281,11 @@ constexpr int custom_cosmetics_build_version = 4;
 // night, a top fitted per Body Shape end over the undershirt, arms and jeans (fit_garment) instead of padded for the fattest. 4: same
 // night, the fit's check from the body's side (an arm between a sleeve's points) and a Skate 2 top brought from Skate 2's body onto
 // Skate 3's first (retarget_garment: its women's shoulders). 5: same night, the fit no longer pushes points past the rim of an open
-// body piece (on_open_edge: the women's pointy shoulders).
-constexpr int foreign_cosmetics_build_version = 5;
+// body piece (on_open_edge: the women's pointy shoulders). 6 and 7: 2026-12-24, no bare skin in a cap's opening (fit_hair_under_hat) and
+// Skate 2's / Skate 1's marquee items as fitted (both were 6 on their own branch). 8: 2026-12-25, their trousers' waists (tuck_torso,
+// close_hem, line_waist, press_under), on Skate 1's body too (raise_waist, an inside for Skate 3's own trousers). 9: 7 and 8 merged (a
+// build of either branch had only its own half).
+constexpr int foreign_cosmetics_build_version = 9;
 bool is_foreign_item(std::uint64_t id) { return foreign_model_source(id) != CosmeticSource::skate3; }
 // ==== full characters ==== the rules that build a character's skater (full_character.cpp): a change rebuilds the saved skaters
 constexpr int full_character_build_version = 1;
@@ -1274,7 +1319,7 @@ std::string custom_cosmetics_build_stamp(std::span<const std::uint64_t> material
     o << "custom-cosmetics " << custom_cosmetics_build_version << '\n';
     for (const auto id : ids) {
         o << hex16(id);
-        if (is_foreign_item(id)) o << " foreign " << foreign_cosmetics_build_version; // ==== foreign cosmetics ====
+        if (is_foreign_item(id)) o << " foreign " << foreign_cosmetics_build_version << " shirts 1"; // ==== foreign cosmetics ==== (shirts: 2026-12-25, collars and Skate 1 hems, fit_garment_collar)
         else if (const auto* c = custom_cosmetic_by_material(id)) {
             o << " base " << hex16(c->base_material) << (c->pbr ? " pbr" : " game") << (c->maps.normal_opengl ? " gl" : "");
             if (c->under_material) o << " under " << hex16(c->under_material);
@@ -1282,6 +1327,7 @@ std::string custom_cosmetics_build_stamp(std::span<const std::uint64_t> material
             for (const auto* f : {&c->image, &c->maps.normal, &c->maps.roughness, &c->maps.metallic, &c->maps.ao, &c->maps.emissive,
                                   &c->mesh, &c->skin_mesh})
                 o << ' ' << file_stamp(*f);
+            if (id == c->worn_material) o << " worn " << file_stamp(c->worn_image); // ==== worn decks ====
         } else if (const auto* m = custom_cosmetic_model(id)) { // ==== mesh wear styles ====
             o << " style of " << hex16(m->base_model) << ' ' << file_stamp(m->mesh) << ' ' << file_stamp(m->skin_mesh);
             if (m->cloth > 0) o << " cloth " << m->cloth;
@@ -1450,23 +1496,12 @@ std::optional<SkateTexture> decode_image_memory(std::span<const unsigned char> b
 }
 
 std::optional<SkateTexture> decode_image_file(const std::filesystem::path& path, std::uint32_t width, std::uint32_t height) {
-#ifdef _WIN32
     std::error_code ec;
     if (!skate3::io::is_regular_file(path, ec) || skate3::io::file_size(path, ec) > 256u * 1024u * 1024u) return std::nullopt;
-    const Com com;
-    if (!com.ok()) return std::nullopt;
-    using Microsoft::WRL::ComPtr;
-    ComPtr<IWICImagingFactory> factory;
-    ComPtr<IWICBitmapDecoder> decoder;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(factory.GetAddressOf()))) ||
-        FAILED(factory->CreateDecoderFromFilename(skate3::io::long_path(path).c_str(), nullptr, GENERIC_READ,
-                                                  WICDecodeMetadataCacheOnDemand, &decoder)))
-        return std::nullopt;
-    return decode_first_frame(factory, decoder, skate3::io::name_text(path.filename()), width, height);
-#else
-    (void)path; (void)width; (void)height;
-    return std::nullopt;
-#endif
+    skate3::io::ifstream in(path, std::ios::binary); // (not WIC's own open: another player's picture is a file in memory)
+    auto out = decode_image_memory(skate3::io::read_rest(in), width, height);
+    if (out) out->name = skate3::io::name_text(path.filename());
+    return out;
 }
 
 #ifdef _WIN32
@@ -1562,24 +1597,21 @@ std::optional<SkateTexture> decode_image_resource(std::string_view name, std::ui
 #endif
 }
 
-bool write_png_file(const std::filesystem::path& path, const SkateTexture& image) {
+std::vector<std::uint8_t> encode_png(const SkateTexture& image) {
 #ifdef _WIN32
-    if (!image.width || !image.height || image.rgba.size() < std::size_t(image.width) * image.height * 4) return false;
-    std::error_code ec;
-    if (path.has_parent_path()) skate3::io::create_directories(path.parent_path(), ec);
+    if (!image.width || !image.height || image.rgba.size() < std::size_t(image.width) * image.height * 4) return {};
     const Com com;
-    if (!com.ok()) return false;
+    if (!com.ok()) return {};
     using Microsoft::WRL::ComPtr;
     ComPtr<IWICImagingFactory> factory;
-    ComPtr<IWICStream> stream;
+    ComPtr<IStream> stream;
     ComPtr<IWICBitmapEncoder> encoder;
     ComPtr<IWICBitmapFrameEncode> frame;
     WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA; // the PNG encoder's native 32-bit layout
     std::vector<std::uint8_t> bgra(image.rgba.begin(), image.rgba.begin() + std::size_t(image.width) * image.height * 4);
     for (std::size_t i = 0; i < bgra.size(); i += 4) std::swap(bgra[i], bgra[i + 2]);
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(factory.GetAddressOf()))) ||
-        FAILED(factory->CreateStream(&stream)) ||
-        FAILED(stream->InitializeFromFilename(skate3::io::long_path(path).c_str(), GENERIC_WRITE)) ||
+        FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) ||
         FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) ||
         FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
         FAILED(encoder->CreateNewFrame(&frame, nullptr)) || FAILED(frame->Initialize(nullptr)) ||
@@ -1587,12 +1619,28 @@ bool write_png_file(const std::filesystem::path& path, const SkateTexture& image
         format != GUID_WICPixelFormat32bppBGRA ||
         FAILED(frame->WritePixels(image.height, image.width * 4, static_cast<UINT>(bgra.size()), bgra.data())) ||
         FAILED(frame->Commit()) || FAILED(encoder->Commit()))
-        return false;
-    return true;
+        return {};
+    STATSTG stat{};
+    if (FAILED(stream->Stat(&stat, STATFLAG_NONAME)) || FAILED(stream->Seek({}, STREAM_SEEK_SET, nullptr))) return {};
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(stat.cbSize.QuadPart));
+    ULONG read = 0;
+    if (FAILED(stream->Read(bytes.data(), static_cast<ULONG>(bytes.size()), &read)) || read != bytes.size()) return {};
+    return bytes;
 #else
-    (void)path; (void)image;
-    return false;
+    (void)image;
+    return {};
 #endif
+}
+
+bool write_png_file(const std::filesystem::path& path, const SkateTexture& image) {
+    const auto bytes = encode_png(image);
+    if (bytes.empty()) return false;
+    std::error_code ec;
+    if (path.has_parent_path()) skate3::io::create_directories(path.parent_path(), ec);
+    skate3::io::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    out.close();
+    return static_cast<bool>(out);
 }
 
 } // namespace skate3::assets

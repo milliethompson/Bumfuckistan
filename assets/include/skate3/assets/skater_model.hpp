@@ -27,6 +27,7 @@ struct SkaterMaterial {
     // albedo = base colour, normal = tangent-space normal map, specular = packed occlusion / roughness / metallic, params = the
     // PBR strip (its emissive map, relative to its own id). Set by attach_material_maps from map kinds 11..15.
     bool host_pbr = false;
+    bool mirrored_frame = false; // ==== mirrored world ==== mirror_model turned the part over: its N is -cross(T, B)
 };
 
 // Local renderer bundle produced from owned assets/GLB. It preserves geometry,
@@ -87,6 +88,12 @@ struct SkaterModel {
 
 SkaterModel load_skater_model(const std::filesystem::path&);
 
+// ==== mirrored world ==== (HOST) the skater or board turned into its left-right mirror image (x negated, left and right joints
+// swapped, the faces kept outward), for a scene whose finished picture is flipped: there it reads the right way round again. Posed by
+// the mirrored pose (the game's own: regular is the mirror of goofy) it is the exact mirror image of the model posed as itself. The
+// binds stay: the skeleton's left and right are each other's mirror already. Twice gives the model back.
+void mirror_model(SkaterModel&);
+
 // Private S3MATX01 sidecar (tools/material_maps.py): per bundle material name,
 // kind 1 normal map / 2 native specular mask / 3 character parameter strip, raw RGBA8.
 // Native PS adapter: 4 input bank, 5 diffuse, 6 raw AG normal, 7 specular,
@@ -97,8 +104,10 @@ SkaterModel load_skater_model(const std::filesystem::path&);
 // (R / G / B), 15 emissive.
 // ==== tattoos ==== (HOST) 16 / 17 a native part's tattoo ink / colour chart (cas_tattoo_chart: its other tattoos on the second-UV
 // square), bank words 15 / 19.
+// ==== face / hand tattoos ==== (HOST) 18 / 19 a native part's ink / colour chart on a window of its diffuse UVs (cas_ink_chart), bank words
+// 26 / 27 (the window: words 28 .. 31).
 struct MaterialMap { std::string material; std::uint32_t kind{}; SkateTexture texture; };
-inline constexpr std::uint32_t material_map_kind_max = 17;
+inline constexpr std::uint32_t material_map_kind_max = 19;
 inline constexpr std::uint32_t pbr_strip_magic = 0x42503353u; // "S3PB"
 inline constexpr std::uint32_t pbr_strip_words = 8;
 // ==== hex colours ==== (HOST) a part's whole-item tint (an item without a colour mask of its own: a pack item, a retail part that

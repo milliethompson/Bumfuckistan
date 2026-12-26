@@ -2,6 +2,7 @@
 // ==== foreign cosmetics ==== Skate 2's and Skate 1's Create-A-Skater items, read from the player's own game (foreign_cosmetics.hpp).
 #include "skate3/assets/foreign_cosmetics.hpp"
 #include "skate3/assets/griptape.hpp"
+#include "marquee_repeats.hpp"
 
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/assets/custom_cosmetics.hpp"
@@ -17,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -375,9 +377,12 @@ namespace {
 std::string marquee_character(std::string recipe) {
     if (recipe.ends_with("_prop")) recipe.resize(recipe.size() - 5);
     static const std::unordered_map<std::string, std::string> special{
-        {"cuz_can", "Cuz"}, {"deerman_of_darkwoods", "Deerman"}, {"tutorial_male", "Tutorial"}};
+        {"cuz_can", "Cuz"}, {"deerman_of_darkwoods", "Deerman"}, {"tutorial_male", "Tutorial"},
+        {"a_hero_skater", "Hero"}, {"ip_mike1", "Mike"}, {"tutorial_skater", "Tutorial"}}; // (Skate 1's)
     if (const auto s = special.find(recipe); s != special.end()) return s->second;
     if (recipe.starts_with("ai_skater_")) return "Skater " + recipe.substr(10);
+    if (recipe.starts_with("ambient_skater_")) return "Skater " + recipe.substr(15);
+    if (recipe.starts_with("ip_")) recipe.erase(0, 3);
     std::string out;
     bool start = true;
     for (const char c : recipe) {
@@ -420,6 +425,15 @@ float part_top(const CasPartGeometry& g) {
     return top;
 }
 
+// Skate 1's marquee parts are named by their files ("jacket_blazer_aliboulala_LOD"): the item's own word
+std::string skate1_marquee_word(std::string_view part) {
+    for (const auto& [find, word] : {std::pair{"windbreaker", "windbreaker"}, std::pair{"blazer", "blazer"}, std::pair{"cardigan", "cardigan"},
+                                     std::pair{"jersey", "jersey"}, std::pair{"hoodie", "hoodie"}, std::pair{"jacket", "jacket"},
+                                     std::pair{"button", "shirt"}, std::pair{"slvl", "long_sleeve_shirt"}})
+        if (part.find(find) != std::string_view::npos) return word;
+    return "t_shirt";
+}
+
 std::string marquee_top_type(std::string_view model_name, std::string_view arms) {
     const auto n = lower(model_name);
     if (n.find("hood") != std::string::npos) return "hoody";
@@ -431,6 +445,91 @@ std::string marquee_top_type(std::string_view model_name, std::string_view arms)
 
 } // namespace
 
+std::size_t cut_marquee_piece(CasPartGeometry& g, std::string_view piece) {
+    const auto& v = g.model.vertices;
+    const auto& idx = g.model.indices;
+    // connected pieces (points welded by position)
+    std::unordered_map<std::uint64_t, std::uint32_t> cells;
+    std::vector<std::uint32_t> point(v.size()), parent;
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        const auto quant = [](float x) { return static_cast<std::uint64_t>(static_cast<std::int64_t>(std::lround(x * 10000.f)) & 0x1FFFFF); };
+        const auto& p = v[i].position;
+        const auto [it, added] = cells.emplace(quant(p[0]) | quant(p[1]) << 21 | quant(p[2]) << 42, static_cast<std::uint32_t>(parent.size()));
+        if (added) parent.push_back(it->second);
+        point[i] = it->second;
+    }
+    const auto find = [&](std::uint32_t i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; };
+    for (std::size_t t = 0; t + 2 < idx.size(); t += 3)
+        for (std::size_t c = 1; c < 3; ++c) parent[find(point[idx[t + c]])] = find(point[idx[t]]);
+    struct Box { float low = 9.f, high = -9.f, wide = 0.f; };
+    std::unordered_map<std::uint32_t, Box> boxes;
+    for (const auto i : idx) {
+        auto& b = boxes[find(point[i])];
+        const auto& p = v[i].position;
+        b.low = std::min(b.low, p[1]), b.high = std::max(b.high, p[1]), b.wide = std::max(b.wide, std::abs(p[0]));
+    }
+    const auto keep = [&](std::size_t t) {
+        const auto& b = boxes[find(point[idx[t]])];
+        const bool shoes = b.high <= 0.16f, hat = b.low >= 1.5f;
+        if (piece == "shoes") return shoes;
+        if (piece == "hat") return hat;
+        if (shoes || hat || b.wide > 0.27f) return false;
+        if (b.high <= 1.13f) return true;
+        // shorts sewn to a top (they reach down the thigh): cut at the waist
+        return b.low < 0.75f && std::max({v[idx[t]].position[1], v[idx[t + 1]].position[1], v[idx[t + 2]].position[1]}) <= 1.1f;
+    };
+    std::vector<std::uint32_t> kept;
+    for (std::size_t t = 0; t + 2 < idx.size(); t += 3)
+        if (keep(t)) kept.insert(kept.end(), {idx[t], idx[t + 1], idx[t + 2]});
+    // the vertices packed (the fits and the body-shape targets read every vertex)
+    std::vector<std::uint32_t> at(v.size(), 0xFFFFFFFFu), from;
+    for (auto& i : kept) {
+        if (at[i] == 0xFFFFFFFFu) at[i] = static_cast<std::uint32_t>(from.size()), from.push_back(i);
+        i = at[i];
+    }
+    const auto pack = [&](auto& list) {
+        if (list.size() != at.size()) return;
+        std::remove_reference_t<decltype(list)> out;
+        out.reserve(from.size());
+        for (const auto i : from) out.push_back(list[i]);
+        list = std::move(out);
+    };
+    if (g.model.skin) pack(g.model.skin->joints), pack(g.model.skin->weights);
+    pack(g.coord_index);
+    pack(g.authored_normal);
+    for (auto& m : g.morphs) pack(m.position);
+    pack(g.model.vertices); // (last: `v` is this list)
+    g.model.indices = std::move(kept);
+    return g.model.indices.size() / 3;
+}
+
+CasPartGeometry read_model_geometry(std::span<const std::uint8_t> bytes, const CasDbModel& model, std::string_view slot, bool hair_uv2) {
+    const auto mesh = model.attribute("MarqueeMesh");
+    auto g = read_cas_part_geometry(bytes, slot, hair_uv2, mesh.empty() ? std::optional<std::size_t>{} : std::optional<std::size_t>{static_cast<std::size_t>(std::atoi(mesh.c_str()))});
+    if (const auto piece = model.attribute("MarqueePiece"); !piece.empty() && !cut_marquee_piece(g, piece)) throw std::runtime_error("no " + piece + " in the mesh");
+    if (const auto source = foreign_model_source(model.asset_id);
+        (source == CosmeticSource::skate2 || source == CosmeticSource::skate1) && !g.coord_index.empty())
+        if (const auto sources = cas_sources())
+            for (const auto& f : sources->foreign)
+                if (f.source == source && f.marquee) marquee_cloth_key(f, bytes, g);
+    return g;
+}
+
+void marquee_cloth_key(const ForeignCas& f, std::span<const std::uint8_t> bytes, CasPartGeometry& g) {
+    if (g.model_key) {
+        if (const auto marked = foreign_model_id(f.source, g.model_key); f.cloth_keys.contains(marked)) g.model_key = marked;
+        return;
+    }
+    for (std::size_t at = 0; at + 8 <= std::min<std::size_t>(bytes.size(), 4096); at += 8) {
+        std::uint64_t key = 0;
+        for (std::size_t k = 0; k < 8; ++k) key = key << 8 | bytes[at + k];
+        if (const auto marked = foreign_model_id(f.source, key); key && f.cloth_keys.contains(marked)) {
+            g.model_key = marked;
+            return;
+        }
+    }
+}
+
 std::string marquee_item_name(std::string_view model_name) {
     const auto at = model_name.find("__");
     if (at == std::string_view::npos) return foreign_item_name(model_name, {});
@@ -441,27 +540,58 @@ std::string marquee_item_name(std::string_view model_name) {
 }
 
 std::optional<ForeignCas> open_marquee_cas(CasDb& into, const std::filesystem::path& marquee_big,
-                                           const std::function<std::optional<std::vector<std::uint8_t>>(const std::string&)>& read_skate3) {
+                                           const std::function<std::optional<std::vector<std::uint8_t>>(const std::string&)>& read_skate3,
+                                           CosmeticSource source, std::shared_ptr<const Skate2Big> game_big) {
     const auto began = std::chrono::steady_clock::now();
+    const bool skate3 = source == CosmeticSource::marquee, skate1 = source == CosmeticSource::skate1;
+    const std::string game = skate3 ? "Marquee" : skate1 ? "Skate 1 marquee" : "Skate 2 marquee";
     std::error_code ec;
     if (marquee_big.empty() || !skate3::io::is_regular_file(marquee_big, ec)) {
-        std::cout << "MARQUEE_CAS no " << marquee_big.string() << ": no marquee items\n";
+        std::cout << "MARQUEE_CAS no " << marquee_big.string() << ": no " << game << " items\n";
         return std::nullopt;
     }
     try {
         ForeignCas f;
-        f.source = CosmeticSource::marquee;
-        f.game = "Marquee";
+        f.source = source;
+        f.marquee = true;
+        f.game = game;
         f.path = marquee_big;
-        f.archive = std::make_shared<const BigArchive>(marquee_big);
+        if (!skate3) {
+            f.big = std::move(game_big);
+            f.prefix = skate1 ? "data/s1mq/" : "data/s2mq/";
+        }
+        if (!skate3) try { // (<data>/big/ropa2.big beside <data>/content/marquee.big)
+            f.cloth = std::make_shared<const BigArchive>(marquee_big.parent_path().parent_path() / "big" / "ropa2.big", false);
+            for (const auto& e : f.cloth->entries())
+                if (const auto at = e.path.rfind("0x"); at != std::string::npos && e.path.ends_with(".r2b"))
+                    f.cloth_keys.emplace(foreign_model_id(source, std::strtoull(e.path.c_str() + at, nullptr, 16)), e.path);
+        } catch (const std::exception& e) { std::cout << "MARQUEE_CAS " << game << ": no cloth (" << e.what() << ")\n"; }
+        const std::span<const std::string_view> repeats = skate3 ? std::span<const std::string_view>{}
+                                                          : skate1 ? std::span<const std::string_view>(kSkate1Repeats)
+                                                                   : std::span<const std::string_view>(kSkate2Repeats);
+        const std::span<const LeftOut> left_out = skate3 ? std::span<const LeftOut>{}
+                                                  : skate1 ? std::span<const LeftOut>(kSkate1LeftOut)
+                                                           : std::span<const LeftOut>(kSkate2LeftOut);
+        // ids of its own for a Skate 2 / Skate 1 marquee model, material and texture: the original mixed with what it is, under that
+        // game's marker (a model or material of one name is used by several characters' recipes, each with its own picture)
+        const auto own_id = [&](std::uint64_t id, std::string_view what) {
+            if (skate3) return id;
+            std::uint64_t h = 14695981039346656037ull; // FNV-1a
+            for (const unsigned char c : what) h = (h ^ c) * 1099511628211ull;
+            return foreign_model_id(source, id ^ h);
+        };
+        f.archive = std::make_shared<const BigArchive>(marquee_big, skate3);
         const auto& big = *f.archive;
         // Skate 3's own arm and leg cuts, by gender: the top of each (an arm cut starts lower the more sleeve it is worn under; a leg cut the
         // higher the shorter the pants)
         struct Cut { std::string gender, type; float top; };
         std::vector<Cut> arm_cuts, leg_cuts;
+        std::string undershirt; // the InnerCutType of Skate 3's undershirts: what an open jacket asks for
         for (const auto id : into.model_order) {
             const auto& m = into.models.at(id);
-            if (foreign_model_source(id) != CosmeticSource::skate3 || (m.slot != "Arm" && m.slot != "Leg")) continue;
+            if (foreign_model_source(id) != CosmeticSource::skate3) continue;
+            if (m.slot == "InnerTorso" && undershirt.empty()) undershirt = m.attribute("InnerCutType");
+            if (skate1 || (m.slot != "Arm" && m.slot != "Leg")) continue; // (Skate 1's cuts are by its sleeves and legs themselves)
             const auto gender = m.attribute("Gender");
             const auto type = m.attribute(m.slot == "Arm" ? "ArmModelType" : "LegModelType");
             if (gender.empty() || type.empty() || type == "shoulder with tummy" || type == "legs_tight") continue;
@@ -495,7 +625,7 @@ std::optional<ForeignCas> open_marquee_cas(CasDb& into, const std::filesystem::p
         }
         std::sort(recipes.begin(), recipes.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         std::set<std::string> seen; // slot + diffuse texture: an item met before
-        std::size_t parts = 0, same = 0, stock = 0, characters = 0;
+        std::size_t parts = 0, same = 0, stock = 0, broken = 0, odd = 0, characters = 0;
         for (const auto& [name, entry] : recipes) {
             CasDb db;
             try {
@@ -514,11 +644,13 @@ std::optional<ForeignCas> open_marquee_cas(CasDb& into, const std::filesystem::p
             bool female = false;
             std::string arms, legs;
             for (const auto& [id, m] : db.models)
-                if ((m.slot == "Arm" || m.slot == "Leg" || m.slot == "Rostral") && lower(m.name).find("female") != std::string::npos) female = true;
+                if (((m.slot == "Arm" || m.slot == "Leg" || m.slot == "Rostral") && lower(m.name).find("female") != std::string::npos) ||
+                    (skate1 && lower(m.name).find("_fml_") != std::string::npos))
+                    female = true;
             const std::string gender = female ? "female" : "male";
             for (const auto id : db.model_order) {
                 const auto& m = db.models.at(id);
-                if ((m.slot != "Arm" && m.slot != "Leg") || !m.lod0_arena) continue;
+                if ((m.slot != "Arm" && m.slot != "Leg") || !m.lod0_arena || skate1) continue; // (Skate 1's are its outfit's: below)
                 const auto* file = big.find(file_of(m));
                 if (!file) continue;
                 try {
@@ -537,18 +669,208 @@ std::optional<ForeignCas> open_marquee_cas(CasDb& into, const std::filesystem::p
                 else if (legs == "thigh down" || legs == "mid_thigh_down") legs = "thigh";
             }
             bool any = false;
+            // one item of a part: `comp` its recipe component (its files' folder), `slot` Skate 3's, `word` its name's second half,
+            // `materials` what it wears, `mesh` / `piece`: one mesh of the file, one piece of a Skate 1 outfit (cut_marquee_piece)
+            const auto offer = [&](const CasDbModel& from, const std::string& comp, std::string slot, const std::string& word,
+                                   const std::vector<std::pair<std::uint64_t, std::string>>& materials, const std::string& top_type,
+                                   const std::string& top_arms, const std::string& leg_type, int mesh, const char* piece) {
+                const std::uint64_t first = materials.front().first;
+                if (std::any_of(materials.begin(), materials.end(),
+                                [&](const auto& v) { return into.materials.contains(v.first) && !seen.contains("material " + std::to_string(v.first)); })) {
+                    ++stock;
+                    return;
+                }
+                const std::string part = lower(from.name);
+                std::string key = slot + " " + part + (piece ? piece : "");
+                if (const auto mat = db.materials.find(first); mat != db.materials.end())
+                    for (const auto& [channel, tex] : mat->second.textures)
+                        if (channel == "diffuse" || (skate1 && channel == "transparency")) { key = slot + " " + std::to_string(tex) + (piece ? piece : ""); break; }
+                if (!skate3 && slot == "WristItem") key += " " + part; // (Terry Kennedy's watch and bracelet share one picture)
+                const std::string item = name + "__" + word;
+                if (!seen.insert(key).second || std::find(repeats.begin(), repeats.end(), item) != repeats.end()) { ++same; return; }
+                // HOST diagnostic SKATE3_MARQUEE_LEFT_OUT=1: the ones left out for their looks listed too (to look at them again)
+                static const bool all = [] { char* e = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&e, &n, "SKATE3_MARQUEE_LEFT_OUT") == 0 && e && *e == '1'; std::free(e); return on; }();
+                for (const auto& [left, why] : left_out)
+                    if (left == item && !all) { std::cout << "MARQUEE_CAS " << item << " left out: " << why << '\n'; ++odd; return; }
+                CasDbModel m = from;
+                // (a mesh or a piece of a file has an id of its own: a cap and a haircut share one Skate 1 file)
+                const auto of_file = piece ? std::string(piece) : mesh >= 0 ? "mesh" + std::to_string(mesh) : std::string();
+                m.asset_id = skate3 ? foreign_model_id(source, from.asset_id) : own_id(from.asset_id, name + "/" + comp + "/" + part + of_file);
+                if (into.models.contains(m.asset_id)) { ++same; return; }
+                m.path_dir = (skate3 ? std::string("data/content/marquee/") : f.prefix) + "model/" + name + "/" + comp;
+                m.slot = slot;
+                m.name = item; // unique (its picture's name), marquee_item_name its words
+                auto& a = m.attributes;
+                a["Marquee"] = name;
+                a["MarqueeGender"] = gender;
+                if (mesh >= 0) a["MarqueeMesh"] = std::to_string(mesh);
+                if (piece) a["MarqueePiece"] = piece;
+                const bool mask = slot == "Equipment" && comp == "Hair";
+                if ((slot == "Hat" || slot == "Hair" || mask) && !head_file.empty()) a["MarqueeHead"] = skate3 ? head_file : f.prefix + head_file.substr(std::string_view("data/content/marquee/").size());
+                if (slot == "OuterTorso") {
+                    a["Gender"] = gender;
+                    // (open over nothing: the tee under it was its own character's, left with his outfit. Skate 3's undershirt goes under it)
+                    if (!skate3 && std::find(std::begin(kOpenTops), std::end(kOpenTops), item) != std::end(kOpenTops)) a["InnerCutTypeRequired"] = undershirt;
+                    a["ArmModelRequired"] = top_arms;
+                    a["TopType"] = top_type;
+                } else if (slot == "Pants") {
+                    a["Gender"] = gender;
+                    if (!leg_type.empty()) a["LegModelRequired"] = leg_type;
+                } else if (slot == "Feet" || slot == "SkateBoard") a["Gender"] = female ? "female" : "unisex";
+                else if (slot == "Hat") {
+                    a["Gender"] = gender;
+                    a["RequiresHairModelType"] = word.find("headband") != std::string::npos ? "full" : "hat";
+                    if (part.find("new_era") != std::string::npos) a["HatType"] = "new era";
+                } else if (slot == "Hair") {
+                    a["Gender"] = gender;
+                    a["HairModelType"] = "full";
+                    a["HairStyle"] = name; // its own style (a hat over it finds no hat cut of it: no hair under the hat)
+                } else a["Gender"] = ""; // props, rings, the pendant, glasses, wrist items: anyone (cas_live_skater moves a man's onto a woman)
+                m.material_loops.clear();
+                for (auto& lod : m.lods)
+                    if (lod.index == 0 && mesh >= 0) {
+                        if (static_cast<std::size_t>(mesh) >= lod.instances.size()) { ++broken; return; }
+                        lod.instances = {lod.instances[static_cast<std::size_t>(mesh)]};
+                    }
+                for (auto& lod : m.lods)
+                    for (auto& inst : lod.instances) {
+                        // (an outfit's piece wears only the materials it was given: see the second colour below)
+                        if (piece) std::erase_if(inst, [&](const auto& v) { return std::none_of(materials.begin(), materials.end(), [&](const auto& w) { return w.first == v.first; }); });
+                        for (auto& v : inst) v.first = own_id(v.first, "material " + name);
+                    }
+                for (const auto& [id, variant] : materials) {
+                    const auto own = own_id(id, "material " + name);
+                    if (into.materials.contains(own)) continue;
+                    const auto mat = db.materials.find(id);
+                    if (mat == db.materials.end()) continue;
+                    auto material = mat->second;
+                    material.attributes["ManufacturerID"] = "no_brand";
+                    for (auto& [channel, tex] : material.textures) {
+                        if (skate3) continue;
+                        char hex[24];
+                        std::snprintf(hex, sizeof hex, "0x%016llx", static_cast<unsigned long long>(tex));
+                        const std::string mine = std::string("data/content/marquee/texture/") + hex + ".rx2";
+                        const auto renamed = own_id(tex, "texture");
+                        if (big.find(mine)) f.textures.emplace(renamed, mine);
+                        else if (const std::string shared = cas_texture_path(tex); f.big && f.big->contains(shared)) f.textures.emplace(renamed, shared);
+                        else std::cout << "MARQUEE_CAS " << item << ": its " << channel << " map " << hex << " is in neither archive\n";
+                        tex = renamed;
+                    }
+                    into.materials.emplace(own, std::move(material));
+                    if (skate3) seen.insert("material " + std::to_string(id));
+                }
+                for (const auto& lod : m.lods)
+                    if (lod.index == 0)
+                        for (const auto& inst : lod.instances) {
+                            auto& loop = m.material_loops.emplace_back();
+                            for (const auto& v : inst) loop.push_back(v.first);
+                        }
+                const auto id = m.asset_id;
+                into.model_order.push_back(id);
+                into.models.emplace(id, std::move(m));
+                f.models.push_back(id);
+                ++parts;
+                any = true;
+            };
             for (const auto original : db.model_order) {
                 auto found = db.models.find(original);
                 if (found == db.models.end() || !found->second.lod0_arena) continue;
-                CasDbModel m = found->second;
+                const CasDbModel& m = found->second;
                 const std::string comp = m.slot, part = lower(m.name);
+                const auto* file = big.find(file_of(m));
+                if (!file) continue;
+                // the part's LOD 0 materials, per mesh
+                const auto lod0 = std::find_if(m.lods.begin(), m.lods.end(), [](const CasDbModel::Lod& l) { return l.index == 0; });
+                if (lod0 == m.lods.end()) continue;
+                std::vector<std::pair<std::uint64_t, std::string>> materials;
+                for (const auto& inst : lod0->instances) for (const auto& v : inst) materials.push_back(v);
+                if (materials.empty()) continue;
+                const auto channels = [&](std::size_t mesh, std::string_view channel) {
+                    if (mesh >= lod0->instances.size() || lod0->instances[mesh].empty()) return false;
+                    const auto mat = db.materials.find(lod0->instances[mesh].front().first);
+                    return mat != db.materials.end() && std::any_of(mat->second.textures.begin(), mat->second.textures.end(),
+                                                                    [&](const auto& t) { return t.first == channel; });
+                };
+                const auto sleeve_reach = [&] { // how far out its sleeves go (the bind pose holds the arms out)
+                    float reach = 0.f;
+                    const auto bytes = big.read(*file);
+                    for (std::size_t k = 0; k < std::max<std::size_t>(1, cas_part_mesh_count(bytes)); ++k)
+                        for (const auto& v : read_cas_part_geometry(bytes, "OuterTorso", false, k).model.vertices) reach = std::max(reach, std::abs(v.position[0]));
+                    return reach;
+                };
+                if (skate1) {
+                    if (comp == "Torso") {
+                        if (part.starts_with("tie_")) continue; // (worn with his shirt only: alone it would replace the shirt)
+                        float reach = 0.f; // the sleeve's reach decides the arms under it
+                        try { reach = sleeve_reach(); }
+                        catch (const std::exception& e) { std::cout << "MARQUEE_CAS " << name << " " << part << " not read: " << e.what() << '\n'; ++broken; continue; }
+                        // (two with an unbuttoned cuff, open up the wrist: the longer arm under it)
+                        const bool open_cuff = name == "ip_freeway" || (name == "ip_eric" && part.find("button") != std::string::npos);
+                        const std::string top_arms = reach > 0.48f ? (open_cuff ? "forearm" : "wrist") : reach > 0.27f ? "bicept" : "shoulder";
+                        offer(m, comp, "OuterTorso", skate1_marquee_word(part), materials, skate1_top_type(part), top_arms, {}, -1, nullptr);
+                    } else if (comp == "Equipment" || comp == "SkateBoard") {
+                        offer(m, comp, "SkateBoard", "skateboard", materials, {}, {}, {}, -1, nullptr);
+                    } else if (comp == "Hair") {
+                        // eyelashes and beards are not items here (Edit Skater's beards are its own); three "hair" parts are beards and brows
+                        if (part.find("eyelash") != std::string::npos || part.find("beard") != std::string::npos ||
+                            name == "big_black" || name == "terry_kennedy" || name == "ryan_smith") continue;
+                        const bool hat = part.find("_hat") != std::string::npos;
+                        if (lod0->instances.size() < 2) { offer(m, comp, hat ? "Hat" : "Hair", hat ? "hat" : "hair", materials, {}, {}, {}, -1, nullptr); continue; }
+                        // a cap welded to a haircut, two meshes: the cap's has a colour map, the strands' a transparency map
+                        for (std::size_t k = 0; k < lod0->instances.size(); ++k) {
+                            const bool cap = channels(k, "diffuse") && !channels(k, "transparency");
+                            std::vector<std::pair<std::uint64_t, std::string>> own(lod0->instances[k].begin(), lod0->instances[k].end());
+                            if (!own.empty()) offer(m, comp, cap ? "Hat" : "Hair", cap ? "cap" : "hair", own, {}, {}, {}, static_cast<int>(k), nullptr);
+                        }
+                    } else if (comp == "Leg") {
+                        // the outfit's mesh with the most of each piece; a pair of shoes on one foot, or pants with one leg short (a cast), is left out
+                        std::vector<CasPartGeometry> meshes;
+                        try {
+                            const auto bytes = big.read(*file);
+                            for (std::size_t k = 0; k < cas_part_mesh_count(bytes); ++k) meshes.push_back(read_cas_part_geometry(bytes, "Pants", false, k));
+                        } catch (const std::exception& e) { std::cout << "MARQUEE_CAS " << name << " outfit not read: " << e.what() << '\n'; ++broken; continue; }
+                        for (const auto& [piece, slot] : {std::pair{"pants", "Pants"}, std::pair{"shoes", "Feet"}, std::pair{"hat", "Hat"}}) {
+                            std::size_t best = 0, most = 0;
+                            CasPartGeometry cut;
+                            for (std::size_t k = 0; k < meshes.size(); ++k) {
+                                if (!channels(k, "diffuse")) continue;
+                                auto g = meshes[k];
+                                if (const auto n = cut_marquee_piece(g, piece); n > most) best = k, most = n, cut = std::move(g);
+                            }
+                            if (most < 100) continue;
+                            float left = 9.f, right = 9.f; // each side's lowest point
+                            bool shin = false;
+                            for (const auto& v : cut.model.vertices) {
+                                auto& side = v.position[0] < 0.f ? left : right;
+                                side = std::min(side, v.position[1]);
+                                shin = shin || (v.position[1] > 0.30f && v.position[1] < 0.40f);
+                            }
+                            if (piece != std::string_view("hat") && (left > 8.f || right > 8.f || std::abs(left - right) > 0.1f)) {
+                                std::cout << "MARQUEE_CAS " << name << " " << piece << " left out: one side only\n";
+                                ++broken;
+                                continue;
+                            }
+                            std::vector<std::pair<std::uint64_t, std::string>> own(lod0->instances[best].begin(), lod0->instances[best].end());
+                            if (own.empty()) continue;
+                            // the outfit's picture is its first material's: a further one is a shoe's own picture (Chris Cole's black and white
+                            // pair), which the outfit's places on the atlas would paint all over the pants
+                            if (own.size() > 1) {
+                                if (piece == std::string_view("pants")) std::cout << "MARQUEE_CAS " << name << " outfit: its colour " << own[1].second << " left out, a shoe's picture only\n";
+                                own.resize(1);
+                            }
+                            offer(m, comp, slot, piece, own, {}, {}, slot == std::string_view("Pants") && !shin ? "knee" : "", static_cast<int>(best), piece);
+                        }
+                    }
+                    continue;
+                }
                 std::string slot;
                 // (user, 2026-12-07: "deer man of the dark woods hair crashes/softlocks the game i suspect its cause its actually a mask so move
                 // it to props") a mask in a character's Hair component (the Deerman's "balaclarva", the deer head) is worn over the head, not
-                // a haircut: a prop, fitted onto the skater's head as hats are (MarqueeHead below); the skater keeps their own hair
+                // a haircut: a prop, fitted onto the skater's head as hats are (MarqueeHead above); the skater keeps their own hair
                 const bool mask = comp == "Hair" && (part.find("balac") != std::string::npos || part.find("mask") != std::string::npos);
                 if (mask) slot = "Equipment";
                 else if (comp == "Torso" || comp == "OuterTorso") slot = "OuterTorso";
+                else if (comp == "Hat" && part.find("wristband") != std::string::npos) slot = "WristItem"; // (Skate 2's Cole)
                 else if (comp == "Pants" || comp == "Feet" || comp == "Hat" || comp == "Hair" || comp == "Glasses" || comp == "WristItem" ||
                          comp == "SkateBoard")
                     slot = comp;
@@ -556,75 +878,33 @@ std::optional<ForeignCas> open_marquee_cas(CasDb& into, const std::filesystem::p
                 else if (comp == "Accessory") slot = part.find("pendant") != std::string::npos ? "Jewellery" : "Equipment";
                 else if (comp == "Equipment") slot = "Equipment";
                 if (slot.empty()) continue;
-                if (!big.find(file_of(m))) continue;
-                // the part's LOD 0 materials: one Skate 3's part data has is that item (left out); the first diffuse names the item
-                const auto lod0 = std::find_if(m.lods.begin(), m.lods.end(), [](const CasDbModel::Lod& l) { return l.index == 0; });
-                if (lod0 == m.lods.end()) continue;
-                std::vector<std::uint64_t> materials;
-                for (const auto& inst : lod0->instances) for (const auto& v : inst) materials.push_back(v.first);
-                if (materials.empty()) continue;
-                if (std::any_of(materials.begin(), materials.end(), [&](std::uint64_t id) { return into.materials.contains(id) && !seen.contains("material " + std::to_string(id)); })) {
-                    ++stock;
-                    continue;
-                }
-                std::string key = slot + " " + part;
-                if (const auto mat = db.materials.find(materials.front()); mat != db.materials.end())
-                    for (const auto& [channel, tex] : mat->second.textures)
-                        if (channel == "diffuse") { key = slot + " " + std::to_string(tex); break; }
-                if (!seen.insert(key).second) { ++same; continue; }
-                m.asset_id = foreign_model_id(CosmeticSource::marquee, original);
-                if (into.models.contains(m.asset_id)) { ++same; continue; }
-                m.path_dir = "data/content/marquee/model/" + name + "/" + comp;
-                m.slot = slot;
-                m.name = name + "__" + part; // unique (its picture's name), marquee_item_name its words
-                auto& a = m.attributes;
-                a["Marquee"] = name;
-                a["MarqueeGender"] = gender;
-                if ((slot == "Hat" || slot == "Hair" || mask) && !head_file.empty()) a["MarqueeHead"] = head_file;
-                if (slot == "OuterTorso") {
-                    a["Gender"] = gender;
-                    a["ArmModelRequired"] = arms;
-                    a["TopType"] = marquee_top_type(part, arms);
-                } else if (slot == "Pants") {
-                    a["Gender"] = gender;
-                    if (!legs.empty()) a["LegModelRequired"] = legs;
-                } else if (slot == "Feet" || slot == "SkateBoard") a["Gender"] = female ? "female" : "unisex";
-                else if (slot == "Hat") {
-                    a["Gender"] = gender;
-                    a["RequiresHairModelType"] = part.find("headband") != std::string::npos ? "full" : "hat";
-                    if (part.find("new_era") != std::string::npos) a["HatType"] = "new era";
-                } else if (slot == "Hair") {
-                    a["Gender"] = gender;
-                    a["HairModelType"] = "full";
-                    a["HairStyle"] = name; // its own style (a hat over it finds no hat cut of it: no hair under the hat)
-                } else a["Gender"] = ""; // props, rings, the pendant, glasses, wrist items: anyone (cas_live_skater moves a man's onto a woman)
-                for (const auto id : materials) {
-                    if (into.materials.contains(id)) continue;
-                    if (const auto mat = db.materials.find(id); mat != db.materials.end()) {
-                        auto material = mat->second;
-                        material.attributes["ManufacturerID"] = "no_brand";
-                        into.materials.emplace(id, std::move(material));
-                        seen.insert("material " + std::to_string(id));
-                    }
-                }
-                m.material_loops.clear();
-                for (const auto& inst : lod0->instances) {
-                    auto& loop = m.material_loops.emplace_back();
-                    for (const auto& v : inst) loop.push_back(v.first);
-                }
-                const auto id = m.asset_id;
-                into.model_order.push_back(id);
-                into.models.emplace(id, std::move(m));
-                f.models.push_back(id);
-                ++parts;
-                any = true;
+                std::string under = legs;
+                // shorts of a character whose recipe names no legs (Skate 2's skater 02): the legs cut at the knee under them
+                if (slot == "Pants" && under.empty())
+                    try {
+                        const auto g = read_cas_part_geometry(big.read(*file), "Pants", false);
+                        if (std::all_of(g.model.vertices.begin(), g.model.vertices.end(), [](const auto& v) { return v.position[1] > 0.3f; })) {
+                            under = female ? "knee down" : "knee";
+                            std::cout << "MARQUEE_CAS " << name << " " << part << ": shorts with no legs of their own, worn with " << under << '\n';
+                        }
+                    } catch (const std::exception&) {} // (a part that does not read is reported when it is worn)
+                std::string worn_arms = arms;
+                // Skate 2's Danny Way: a tee, but his own arm part is his hands only (its forearms went missing under it)
+                if (!skate3 && slot == "OuterTorso" && (arms == "wrist" || arms == "forearm"))
+                    try {
+                        if (sleeve_reach() < 0.45f) {
+                            worn_arms = "bicept";
+                            std::cout << "MARQUEE_CAS " << name << " " << part << ": short sleeves, worn with " << worn_arms << " arms, not its character's " << arms << '\n';
+                        }
+                    } catch (const std::exception&) {}
+                offer(m, comp, slot, part, materials, marquee_top_type(part, worn_arms), worn_arms, under, -1, nullptr);
             }
             characters += any ? 1 : 0;
         }
         const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
         char line[512];
-        std::snprintf(line, sizeof line, "Marquee from %s: %zu items of %zu characters (%zu repeats and %zu stock items left out; arm cuts %zu, leg cuts %zu measured), %.0f ms",
-                      marquee_big.string().c_str(), parts, characters, same, stock, arm_cuts.size(), leg_cuts.size(), ms);
+        std::snprintf(line, sizeof line, "%s from %s: %zu items of %zu characters (%zu repeats and %zu stock items left out, %zu broken, %zu that look wrong; arm cuts %zu, leg cuts %zu measured), %.0f ms",
+                      game.c_str(), marquee_big.string().c_str(), parts, characters, same, stock, broken, odd, arm_cuts.size(), leg_cuts.size(), ms);
         f.summary = line;
         std::cout << "MARQUEE_CAS " << f.summary << '\n';
         if (f.models.empty()) return std::nullopt;
@@ -636,7 +916,9 @@ std::optional<ForeignCas> open_marquee_cas(CasDb& into, const std::filesystem::p
 }
 
 // ------------------------------------------------------------------ thumbnails
-bool is_foreign_thumbnail(std::string_view key) { return key.starts_with("skate2/") || key.starts_with("skate1/") || key.starts_with("marquee/"); }
+bool is_foreign_thumbnail(std::string_view key) {
+    return key.starts_with("skate2/") || key.starts_with("skate1/") || key.starts_with("marquee/") || key.starts_with("marquee2/") || key.starts_with("marquee1/");
+}
 
 namespace {
 
@@ -1127,11 +1409,17 @@ std::size_t drop_hidden_layers(CasPartGeometry& top, float hidden) {
     return dropped;
 }
 
-GarmentFit fit_garment_layered(CasPartGeometry& top, std::span<const CasPartGeometry* const> body, float bell) {
+GarmentFit fit_garment_layered(CasPartGeometry& top, std::span<const CasPartGeometry* const> body, float bell, float most) {
     auto fitted = top;
     const auto counts = fit_garment(fitted, body);
     auto& v = top.model.vertices;
     if (fitted.model.vertices.size() != v.size()) return counts;
+    for (std::size_t i = 0; most < 0.1f && i < v.size(); ++i) { // (shorts: a longer push, or one to the other leg, spanned a web between the legs; up or down it frayed the hem)
+        auto& to = fitted.model.vertices[i].position;
+        const float x = to[0] - v[i].position[0], z = to[2] - v[i].position[2], far = std::hypot(x, z);
+        if (far > most || (x * v[i].position[0] < 0.f && std::abs(x) > 0.5f * far)) std::copy_n(v[i].position, 3, to);
+        else to[1] = v[i].position[1];
+    }
     std::vector<std::pair<std::array<float, 3>, std::array<float, 3>>> moves; // (where, how far) of the points the fit moved
     for (std::size_t i = 0; i < v.size(); ++i) {
         const std::array<float, 3> d{fitted.model.vertices[i].position[0] - v[i].position[0], fitted.model.vertices[i].position[1] - v[i].position[1],
@@ -1157,8 +1445,11 @@ GarmentFit fit_garment_layered(CasPartGeometry& top, std::span<const CasPartGeom
         const std::array<float, 3> own{fitted.model.vertices[i].position[0] - v[i].position[0], fitted.model.vertices[i].position[1] - v[i].position[1],
                                        fitted.model.vertices[i].position[2] - v[i].position[2]};
         if (v[i].position[1] < bottom + 0.08f &&
-            own[0] * own[0] + own[1] * own[1] + own[2] * own[2] > shift[i][0] * shift[i][0] + shift[i][1] * shift[i][1] + shift[i][2] * shift[i][2])
-            shift[i] = own;
+            own[0] * own[0] + own[1] * own[1] + own[2] * own[2] > shift[i][0] * shift[i][0] + shift[i][1] * shift[i][1] + shift[i][2] * shift[i][2]) {
+            // (`most` given: no more than half as far again as those round it, or a single point stood out of the hem as a flick)
+            const float far = std::hypot(own[0], own[1], own[2]), round = std::hypot(shift[i][0], shift[i][1], shift[i][2]), part = most < 0.1f ? std::min(1.f, (1.5f * round + 0.003f) / far) : 1.f;
+            for (std::size_t k = 0; k < 3; ++k) shift[i][k] = part * own[k];
+        }
     }
     for (std::size_t i = 0; i < v.size(); ++i)
         for (std::size_t k = 0; k < 3; ++k) v[i].position[k] += shift[i][k];
@@ -1222,6 +1513,104 @@ GarmentFit fit_garment(CasPartGeometry& top, std::span<const CasPartGeometry* co
     correction(fat, top_fat, "fat_fit");
     correction(thin, top_thin, "thin_fit");
     return fit;
+}
+
+GarmentFit fit_garment_collar(CasPartGeometry& top, std::span<const CasPartGeometry* const> body, float bell) {
+    const auto made = positions_of(top);
+    const auto counts = fit_garment(top, body);
+    const auto fitted = positions_of(top);
+    // `moves` (one a point): from the chest up, the average of the points moved round each, fading where none are
+    const auto together = [&](const std::vector<V3>& moves) {
+        std::vector<std::uint32_t> moved;
+        for (std::uint32_t i = 0; i < moves.size(); ++i)
+            if (made[i][1] > 1.10f && dot(moves[i], moves[i]) > 1e-8f) moved.push_back(i);
+        auto out = moves;
+        const float floor = std::exp(-0.5f), spread = 2.f * bell * bell;
+        for (std::size_t i = 0; i < moves.size(); ++i) {
+            float share = std::clamp((made[i][1] - 1.20f) / 0.12f, 0.f, 1.f);
+            if (share <= 0.f) continue;
+            share *= share * (3.f - 2.f * share);
+            V3 sum{0.f, 0.f, 0.f};
+            float weight = 0.f;
+            for (const auto m : moved) {
+                const V3 d = sub(made[i], made[m]);
+                const float w = std::exp(-dot(d, d) / spread);
+                sum = add(sum, mul(moves[m], w));
+                weight += w;
+            }
+            out[i] = add(mul(moves[i], 1.f - share), mul(sum, share / std::max(weight, floor)));
+        }
+        return out;
+    };
+    std::vector<V3> moves(made.size());
+    for (std::size_t i = 0; i < made.size(); ++i) moves[i] = sub(fitted[i], made[i]);
+    moves = together(moves);
+    for (std::size_t i = 0; i < made.size(); ++i)
+        for (std::size_t k = 0; k < 3; ++k) top.model.vertices[i].position[k] = made[i][k] + moves[i][k];
+    for (auto& t : top.morphs)
+        if ((t.name == "fat_fit" || t.name == "thin_fit") && t.position.size() == made.size()) t.position = together(t.position);
+    return counts;
+}
+
+std::size_t tuck_neck_flap(CasPartGeometry& head, const CasPartGeometry& top) {
+    constexpr float through = 0.025f, behind = 0.003f;
+    const auto& idx = head.model.indices;
+    const auto w = weld(positions_of(head));
+    std::vector<std::uint32_t> first(w.at.size(), 0); // a point's first copy
+    for (std::size_t i = w.group_of.size(); i-- > 0;) first[w.group_of[i]] = static_cast<std::uint32_t>(i);
+    // where the skin's points go under that cloth
+    const auto put = [&](const std::vector<V3>& skin, const std::vector<V3>& garment) {
+        std::vector<V3> normal(first.size(), V3{0.f, 0.f, 0.f});
+        float outward = 0.f; // (the skin is wound one way all over)
+        for (std::size_t t = 0; t + 2 < idx.size(); t += 3) {
+            const V3 &a = skin[idx[t]], &b = skin[idx[t + 1]], &c = skin[idx[t + 2]];
+            if (std::min({a[1], b[1], c[1]}) > 1.54f) continue;
+            const V3 n = cross(sub(b, a), sub(c, a));
+            for (int k = 0; k < 3; ++k) normal[w.group_of[idx[t + static_cast<std::size_t>(k)]]] = add(normal[w.group_of[idx[t + static_cast<std::size_t>(k)]]], n);
+            outward += n[0] * a[0] + n[2] * a[2];
+        }
+        const auto cloth = body_triangles(garment, top.model.indices, through);
+        std::vector<V3> move(first.size(), V3{0.f, 0.f, 0.f});
+        for (std::size_t g = 0; g < first.size(); ++g) {
+            const V3& p = skin[first[g]];
+            const float len = std::sqrt(dot(normal[g], normal[g]));
+            if (len < 1e-9f || p[1] > 1.52f) continue;
+            const V3 n = mul(normal[g], (outward < 0.f ? -1.f : 1.f) / len);
+            float deepest = -behind; // how far out through the innermost cloth it is (a collar's leaf lies over the shirt)
+            for (const auto& t : cloth) {
+                if (p[0] < t.lo[0] || p[0] > t.hi[0] || p[1] < t.lo[1] || p[1] > t.hi[1] || p[2] < t.lo[2] || p[2] > t.hi[2] || dot(t.n, n) < 0.2f) continue;
+                const V3 spot = closest_on_triangle(p, t.a, t.b, t.c), d = sub(p, spot);
+                const float far = std::sqrt(dot(d, d)), outside = dot(d, t.n);
+                if (outside <= deepest || far > through || (outside < 0.7f * far && far > behind)) continue; // (beside that face, not over it)
+                if (on_open_edge(t, spot)) continue;                                                       // (past the cloth's edge: in its opening)
+                deepest = outside;
+                move[g] = mul(t.n, -outside - behind);
+            }
+        }
+        return move;
+    };
+    const auto skin = positions_of(head), cloth = positions_of(top);
+    const auto base = put(skin, cloth);
+    // and at each end of Body Shape, as fit_garment: what it needs there beyond the base's move is a target of that end
+    std::vector<CasMorphTarget> ends;
+    for (const bool fat : {true, false}) {
+        auto skin_end = skin, cloth_end = cloth;
+        const auto skin_own = shape_offsets(head, fat), cloth_own = shape_offsets(top, fat);
+        for (std::size_t i = 0; i < skin_end.size(); ++i) skin_end[i] = add(skin_end[i], skin_own[i]);
+        for (std::size_t i = 0; i < cloth_end.size(); ++i) cloth_end[i] = add(cloth_end[i], cloth_own[i]);
+        const auto end = put(skin_end, cloth_end);
+        auto& t = ends.emplace_back();
+        t.name = fat ? "fat_fit" : "thin_fit";
+        for (const auto g : w.group_of) t.position.push_back(sub(end[g], base[g]));
+    }
+    std::size_t moved = 0;
+    for (std::size_t i = 0; i < skin.size(); ++i) {
+        const auto& d = base[w.group_of[i]];
+        moved += dot(d, d) > 0.f;
+        for (std::size_t k = 0; k < 3; ++k) head.model.vertices[i].position[k] = skin[i][k] + d[k];
+    }
+    for (auto& t : ends) head.morphs.push_back(std::move(t));
+    return moved;
 }
 
 std::size_t hat_rigid_on_head(CasPartGeometry& part) {
@@ -1613,7 +2002,7 @@ GarmentRetarget retarget_garment(CasPartGeometry& garment, const CasPartGeometry
     return out;
 }
 
-std::size_t transfer_skin_weights(CasPartGeometry& top, std::span<const CasPartGeometry* const> body, float full, float none) {
+std::size_t transfer_skin_weights(CasPartGeometry& top, std::span<const CasPartGeometry* const> body, float full, float none, const std::function<float(std::size_t)>& most) {
     if (!top.model.skin || top.model.vertices.empty()) return 0;
     auto& skin = *top.model.skin;
     if (skin.joints.size() != top.model.vertices.size() || skin.weights.size() != top.model.vertices.size()) return 0;
@@ -1624,7 +2013,7 @@ std::size_t transfer_skin_weights(CasPartGeometry& top, std::span<const CasPartG
     std::vector<std::vector<Corner>> corners;
     corners.reserve(body.size()); // the triangles point into these
     std::vector<Tri> tris;
-    std::unordered_map<std::string, std::array<float, 16>> binds;
+    std::unordered_map<std::string, std::pair<std::string, std::array<float, 16>>> binds; // (and its name as spelled: the game's poses find it by that)
     // a sleeve reaches further from its arm than a torso panel from the chest (a loose tee's sleeve hangs 4-8 cm off the upper arm)
     const float limb_full = std::max(full, 0.06f), limb_none = std::max(none, 0.12f);
     for (const auto* part : body) {
@@ -1638,7 +2027,7 @@ std::size_t transfer_skin_weights(CasPartGeometry& top, std::span<const CasPartG
                 const float w = s.weights[v][static_cast<std::size_t>(k)];
                 if (w > 0.f && j < s.joint_names.size()) cs[v].w[static_cast<std::size_t>(k)] = {upper(s.joint_names[j]), w};
             }
-        for (std::size_t j = 0; j < s.joint_names.size() && j < s.inverse_bind.size(); ++j) binds.emplace(upper(s.joint_names[j]), s.inverse_bind[j]);
+        for (std::size_t j = 0; j < s.joint_names.size() && j < s.inverse_bind.size(); ++j) binds.try_emplace(upper(s.joint_names[j]), s.joint_names[j], s.inverse_bind[j]);
         const auto& pv = part->model.vertices;
         const auto& pi = part->model.indices;
         for (std::size_t i = 0; i + 2 < pi.size(); i += 3) {
@@ -1650,10 +2039,9 @@ std::size_t transfer_skin_weights(CasPartGeometry& top, std::span<const CasPartG
                 *at[k] = {pv[idx[k]].position[0], pv[idx[k]].position[1], pv[idx[k]].position[2]};
                 t.corner[static_cast<std::size_t>(k)] = &cs[idx[k]];
             }
-            const float pad = limb ? limb_none : none;
             for (int k = 0; k < 3; ++k) {
-                t.lo[k] = std::min({t.a[k], t.b[k], t.c[k]}) - pad;
-                t.hi[k] = std::max({t.a[k], t.b[k], t.c[k]}) + pad;
+                t.lo[k] = std::min({t.a[k], t.b[k], t.c[k]});
+                t.hi[k] = std::max({t.a[k], t.b[k], t.c[k]});
             }
             tris.push_back(t);
         }
@@ -1664,6 +2052,8 @@ std::size_t transfer_skin_weights(CasPartGeometry& top, std::span<const CasPartG
     std::size_t changed = 0;
     const bool any_limb = std::any_of(tris.begin(), tris.end(), [](const Tri& t) { return t.limb; });
     for (std::size_t v = 0; v < top.model.vertices.size(); ++v) {
+        const float cap = most ? most(v) : 1.f;
+        if (cap <= 0.f) continue;
         const auto& pp = top.model.vertices[v].position;
         const V3 p{pp[0], pp[1], pp[2]};
         // A sleeve point (the top weights it mostly to the arm's joints: *ARM*, *HAND*, not the shoulder blade) takes the arms' weights, any
@@ -1681,11 +2071,13 @@ std::size_t transfer_skin_weights(CasPartGeometry& top, std::span<const CasPartG
         struct Hit { const Tri* tri = nullptr; float dd = 0.f; V3 q{}; };
         Hit limb_hit{nullptr, limb_none * limb_none, {}}, torso_hit{nullptr, none * none, {}};
         for (const auto& t : tris) {
-            if (p[0] < t.lo[0] || p[0] > t.hi[0] || p[1] < t.lo[1] || p[1] > t.hi[1] || p[2] < t.lo[2] || p[2] > t.hi[2]) continue;
+            auto& h = t.limb ? limb_hit : torso_hit;
+            float away = 0.f; // to its box: no nearer than the nearest so far
+            for (int k = 0; k < 3; ++k) { const float x = std::max({t.lo[k] - p[k], p[k] - t.hi[k], 0.f}); away += x * x; }
+            if (away > h.dd * 1.0001f + 1e-10f) continue;
             const V3 c = closest_on_triangle(p, t.a, t.b, t.c);
             const V3 d = sub(p, c);
             const float dd = dot(d, d);
-            auto& h = t.limb ? limb_hit : torso_hit;
             if (dd < h.dd) h = {&t, dd, c};
         }
         const bool sleeve = any_limb && limb_hit.tri && (arm_share >= 0.5f || !torso_hit.tri || limb_hit.dd < torso_hit.dd);
@@ -1695,7 +2087,7 @@ std::size_t transfer_skin_weights(CasPartGeometry& top, std::span<const CasPartG
         const Tri* nearest = hit.tri;
         const V3 q = hit.q;
         if (!nearest) continue;
-        const float share = std::clamp((reach_none - std::sqrt(best)) / std::max(reach_none - reach_full, 1e-6f), 0.f, 1.f);
+        const float share = cap * std::clamp((reach_none - std::sqrt(best)) / std::max(reach_none - reach_full, 1e-6f), 0.f, 1.f);
         if (share <= 0.f) continue;
         // the closest point's barycentric weights in its triangle, then the body's skin weights there by joint name
         const V3 e0 = sub(nearest->b, nearest->a), e1 = sub(nearest->c, nearest->a), e2 = sub(q, nearest->a);
@@ -1727,9 +2119,9 @@ std::size_t transfer_skin_weights(CasPartGeometry& top, std::span<const CasPartG
                 const auto bind = binds.find(ranked[k].second);
                 if (bind == binds.end() || skin.joint_names.size() >= 255) { ok = false; break; }
                 at = joint_of.emplace(ranked[k].second, static_cast<std::uint8_t>(skin.joint_names.size())).first;
-                skin.joint_names.push_back(ranked[k].second);
+                skin.joint_names.push_back(bind->second.first);
                 if (!skin.joint_parents.empty()) skin.joint_parents.push_back(-1);
-                skin.inverse_bind.push_back(bind->second);
+                skin.inverse_bind.push_back(bind->second.second);
             }
             joints[k] = at->second;
             weights[k] = ranked[k].first / total;
@@ -1989,7 +2381,7 @@ BackpackFit fit_marquee_backpack(CasPartGeometry& bag, std::span<const CasPartGe
     return out;
 }
 
-HairUnderHatFit fit_hair_under_hat(CasPartGeometry& hair, const CasPartGeometry& hat, const CasPartGeometry* head, float room, int edge) {
+HairUnderHatFit fit_hair_under_hat(CasPartGeometry& hair, const CasPartGeometry& hat, const CasPartGeometry* head, float room, int edge, bool hat_cut) {
     HairUnderHatFit out;
     if (hair.model.vertices.empty() || hat.model.vertices.empty() || hat.model.indices.size() < 3) return out;
     // the middle the directions are taken from: the skull's (the top 12 cm of the head, else of the hat) 9 cm under its crown
@@ -2034,9 +2426,21 @@ HairUnderHatFit fit_hair_under_hat(CasPartGeometry& hair, const CasPartGeometry&
                 }
         }
     };
-    std::vector<float> hat_r(bins, 0.f), skull_r(bins, 0.f);
+    std::vector<float> hat_r(bins, 0.f), hat_out(bins, 0.f), skull_r(bins, 0.f), skull_in(bins, 0.f);
     sample(hat, hat_r, true);
-    if (head) sample(*head, skull_r, false);
+    sample(hat, hat_out, false);
+    if (head) sample(*head, skull_r, false), sample(*head, skull_in, true);
+    // the hat's opening at the back: the bins of a column between its strap and its crown with none of the hat outside the head (a snapback's
+    // lining crosses it, but inside the skull). 50 degrees either side of straight back (-z), up to 40 over level: a turned cap's as well, but
+    // not a helmet's gaps at the ears, the forehead in a cap worn backwards or a dent in the crown of a felt hat
+    std::vector<char> open(bins, 0);
+    for (int a = 8; a < 28; ++a) {
+        const auto covered = [&](int e) { return hat_out[index(a, e)] > skull_in[index(a, e)]; };
+        int lo = 0, hi = 25;
+        while (lo < hi && !covered(lo)) ++lo;
+        while (hi > lo && !covered(hi)) --hi;
+        for (int e = lo; e < hi; ++e) open[index(a, e)] = !covered(e);
+    }
     // what the hat covers: each azimuth's column from its lowest covered bin to its highest, the gaps between filled from above and
     // below (a snapback's opening, the strap under it); near the top (over 60 degrees) a bin too narrow for the samples takes the
     // nearest covered one round its row
@@ -2065,6 +2469,15 @@ HairUnderHatFit fit_hair_under_hat(CasPartGeometry& hair, const CasPartGeometry&
             }
         }
     }
+    // within three bins of the opening the hair keeps 2 mm off the skull, or as far as the crown's outside lets it: the lining pulled it into
+    // the head, and the opening was bare (user 2026-12-23: "make it not have bold spot")
+    for (int a = 0; a < az_bins; ++a)
+        for (int e = 0; e < el_bins; ++e)
+            for (int n = 0; open[index(a, e)] && n < 49; ++n) {
+                const auto k = index(a + n % 7 - 3, e + n / 7 - 3);
+                const float off = skull_r[k] + 0.0035f;
+                if (hat_r[k] > 0.f && skull_r[k] > 0.f) hat_r[k] = std::max(hat_r[k], (open[k] ? off : std::min(off, hat_out[k] - 0.003f)) + room);
+            }
     // the hair's furthest radius round each bin (its 3 x 3 neighbours: a cut's tufts are not squeezed apart from their neighbours)
     std::vector<V3> at(hair.model.vertices.size());
     std::vector<float> hair_max(bins, 0.f), hair_min(bins, 1e9f);
@@ -2115,6 +2528,41 @@ HairUnderHatFit fit_hair_under_hat(CasPartGeometry& hair, const CasPartGeometry&
             if (!only_set || f[k] > 0.f) sum += f[k] * w, weight += w;
         return weight > 1e-6f ? sum / weight : 0.f;
     };
+    // a hat cut is not pressed: in each column of the opening its top four bins are drawn up along the skull until its edge is two bins past
+    // the opening's. The two columns next to it a side go with it, the next three less and less (under the crown: not seen)
+    if (hat_cut) {
+        std::vector<float> hair_r(bins, 0.f);
+        sample(hair, hair_r, false);
+        struct Column { float u, edge, lift; };
+        std::vector<Column> columns;
+        for (int a = 0; a < az_bins; ++a) {
+            int rim = el_bins; // one past the opening's highest bin, `end` one past the hair's
+            while (rim > 0 && !open[index(a, rim - 1)]) --rim;
+            int end = rim + 2;
+            while (end > 0 && hair_r[index(a, end - 1)] <= skull_r[index(a, end - 1)]) --end;
+            if (rim > 0 && end > 0) columns.push_back({static_cast<float>(a) + 0.5f, static_cast<float>(end), static_cast<float>(rim + 2 - end)});
+        }
+        for (std::size_t i = 0; !columns.empty() && i < at.size(); ++i) {
+            float r = 0.f, u = 0.f, v = 0.f;
+            if (!cell(at[i], r, u, v)) continue;
+            const auto away = [&](const Column& c) { return std::abs(std::remainder(u - c.u, static_cast<float>(az_bins))); };
+            const auto& nearest = *std::min_element(columns.begin(), columns.end(), [&](const Column& a, const Column& b) { return away(a) < away(b); });
+            const float along = std::clamp((v - nearest.edge) / 4.f + 1.f, 0.f, 1.f);
+            const float up = nearest.lift * along * std::clamp((5.5f - away(nearest)) / 3.f, 0.f, 1.f);
+            if (up <= 0.f) continue;
+            const float skull = blend(skull_r, u, v + up, true);
+            float to = r + skull - blend(skull_r, u, v, true); // as far off the skull as it was, but not out through the crown
+            const auto over = index(static_cast<int>(u), static_cast<int>(v + up));
+            if (!open[over] && hat_out[over] > 0.f) to -= along * std::max(0.f, to - std::max(hat_out[over] - 0.003f, skull + 0.001f));
+            const float turn = u / static_cast<float>(az_bins) * 2.f * pi - pi, rise = std::min(v + up, static_cast<float>(el_bins)) / static_cast<float>(el_bins) * pi - 0.5f * pi;
+            const V3 p = add(middle, mul(V3{std::cos(rise) * std::cos(turn), std::sin(rise), std::cos(rise) * std::sin(turn)}, to));
+            const V3 d = sub(p, at[i]);
+            out.largest = std::max(out.largest, std::sqrt(dot(d, d)));
+            ++out.moved;
+            for (std::size_t c = 0; c < 3; ++c) hair.model.vertices[i].position[c] = p[c];
+        }
+        return out;
+    }
     for (std::size_t i = 0; i < at.size(); ++i) {
         float r = 0.f, u = 0.f, v = 0.f;
         if (!cell(at[i], r, u, v)) continue;
@@ -2139,15 +2587,1034 @@ HairUnderHatFit fit_hair_under_hat(CasPartGeometry& hair, const CasPartGeometry&
     return out;
 }
 
-std::optional<std::array<float, 2>> skate1_scalp_uv(const SkateTexture& diffuse) {
+namespace {
+// ==== marquee items ==== a head's scalp: above a line from the forehead's hairline (3 cm under the crown) over the ears to the nape
+// (faces look along +z)
+struct Scalp {
+    const std::vector<SkateVertex>& v;
+    float top = -1e9f;
+    V3 centre{0.f, 0.f, 0.f}; // the middle of the crown (its top 12 cm)
+    explicit Scalp(const CasPartGeometry& head) : v(head.model.vertices) {
+        for (const auto& p : v) top = std::max(top, p.position[1]);
+        std::size_t crown = 0;
+        for (std::size_t i = 0; i < v.size(); ++i)
+            if (v[i].position[1] > top - 0.12f) centre = add(centre, at(i)), ++crown;
+        centre = mul(centre, 1.f / static_cast<float>(std::max<std::size_t>(1, crown)));
+    }
+    V3 at(std::size_t i) const { return {v[i].position[0], v[i].position[1], v[i].position[2]}; }
+    bool above(const V3& p, float more) const {
+        const float forward = std::clamp(p[2] - centre[2], -0.1f, 0.1f);
+        return p[1] > top - (0.105f - (forward > 0.f ? 0.85f : 0.6f) * forward) - more;
+    }
+    V3 outward(const V3& a, const V3& b, const V3& c) const { // the triangle's normal, away from the centre; zero for a sliver
+        const V3 n = cross(sub(b, a), sub(c, a));
+        const float len = std::sqrt(dot(n, n));
+        if (len < 1e-12f) return {};
+        return mul(n, (dot(n, sub(a, centre)) < 0.f ? -1.f : 1.f) / len);
+    }
+};
+} // namespace
+
+float raise_waist(CasPartGeometry& pants, const CasPartGeometry& reference) {
+    // the middle of the front and of the back, where the shirt over it rides highest
+    const auto edges = [](const CasPartGeometry& g) {
+        std::array<float, 2> top{-1e9f, -1e9f};
+        for (const auto& v : g.model.vertices)
+            if (std::abs(v.position[0]) < 0.08f && std::abs(v.position[2]) > 0.02f) top[v.position[2] > 0.f ? 0 : 1] = std::max(top[v.position[2] > 0.f ? 0 : 1], v.position[1]);
+        return top;
+    };
+    const auto have = edges(pants), want = edges(reference);
+    const float up = std::max(want[0] - have[0], want[1] - have[1]);
+    if (!(up > 0.01f && up < 0.2f)) return 0.f;
+    float top = -1e9f;
+    for (const auto& v : pants.model.vertices) top = std::max(top, v.position[1]);
+    const float reach = std::max(0.15f, up * 3.f); // the cloth under the waist stretched over this much
+    for (auto& v : pants.model.vertices) {
+        const float t = std::clamp((v.position[1] - (top - reach)) / reach, 0.f, 1.f);
+        v.position[1] += up * t * t * (3.f - 2.f * t);
+    }
+    return up;
+}
+
+std::size_t hem_over_shoes(CasPartGeometry& pants, const CasPartGeometry& shoes) {
+    // each shoe seen from above: how far it reaches from its ankle's middle, by direction, up to each height
+    constexpr int around = 24, levels = 16;
+    constexpr float step = 0.01f, room = 0.004f, pi = 3.14159265f;
+    std::size_t moved = 0;
+    for (const float side : {-1.f, 1.f}) {
+        float low = 1e9f, high = -1e9f;
+        for (const auto& v : shoes.model.vertices)
+            if (v.position[0] * side > 0.f) low = std::min(low, v.position[1]), high = std::max(high, v.position[1]);
+        if (high <= low) continue;
+        // the leg over the shoe: its middle at the shoe's top
+        V3 leg{};
+        std::size_t points = 0;
+        for (const auto& v : pants.model.vertices)
+            if (v.position[0] * side > 0.f && std::abs(v.position[1] - high) < 0.04f) leg[0] += v.position[0], leg[2] += v.position[2], ++points;
+        if (!points) continue;
+        leg = mul(leg, 1.f / static_cast<float>(points));
+        const auto cell = [&](float x, float z) { return (static_cast<int>(std::floor((std::atan2(z - leg[2], x - leg[0]) + pi) / (2.f * pi) * around)) % around + around) % around; };
+        const auto level = [&](float y) { return std::clamp(static_cast<int>((y - low) / step), 0, levels - 1); };
+        std::vector<float> reach(static_cast<std::size_t>(around * levels), 0.f);
+        for (const auto& v : shoes.model.vertices)
+            if (v.position[0] * side > 0.f) {
+                auto& r = reach[static_cast<std::size_t>(level(v.position[1]) * around + cell(v.position[0], v.position[2]))];
+                r = std::max(r, std::hypot(v.position[0] - leg[0], v.position[2] - leg[2]));
+            }
+        for (auto& v : pants.model.vertices) {
+            if (v.position[0] * side <= 0.f || v.position[1] < low - 0.01f || v.position[1] > high) continue;
+            const float r = std::hypot(v.position[0] - leg[0], v.position[2] - leg[2]);
+            if (r < 0.01f) continue;
+            // the heel's side only: over the instep the hem lies on the shoe, and the toe stands out of it
+            if (v.position[2] - leg[2] > 0.02f) continue;
+            const int c = cell(v.position[0], v.position[2]), l = level(v.position[1]);
+            float want = 0.f;
+            for (int dl = -1; dl <= 1; ++dl)
+                for (int dc = -1; dc <= 1; ++dc)
+                    if (l + dl >= 0 && l + dl < levels) want = std::max(want, reach[static_cast<std::size_t>((l + dl) * around + (c + dc + around) % around)]);
+            want += room;
+            if (want <= r || want > r + 0.05f) continue;
+            v.position[0] = leg[0] + (v.position[0] - leg[0]) * want / r;
+            v.position[2] = leg[2] + (v.position[2] - leg[2]) * want / r;
+            ++moved;
+        }
+    }
+    return moved;
+}
+
+// ==== waists ==== (2026-12-24)
+namespace {
+// A garment's outside round the body: by direction (3 degrees) and height (4 mm), how far it reaches from the line x = 0, z = `mid`
+struct Shell {
+    static constexpr int turns = 120;
+    static constexpr float step = 0.004f;
+    float mid = 0.f, low = 0.f;
+    int levels = 0;
+    std::vector<float> r;   // 0: nothing there
+    std::array<int, turns> top{}; // each direction's highest level with something, -1: none
+    int turn(const V3& p) const { return static_cast<int>(std::floor((std::atan2(p[0], p[2] - mid) / 6.2831853f + 1.f) * turns)) % turns; }
+    float& at(int a, int l) { return r[static_cast<std::size_t>(l * turns + (a + turns) % turns)]; }
+    float at(int a, int l) const { return r[static_cast<std::size_t>(l * turns + (a + turns) % turns)]; }
+    static constexpr std::uint32_t none = 0xFFFFFFFFu;
+    struct Spot { std::uint32_t triangle = none; float b = 0.f, c = 0.f; }; // where on the garment (its triangle's first index, the shares of its 2nd and 3rd corner)
+    // the outermost layer of what faces out; `skip`: points left out (arms); `spots`: what each reach came from
+    Shell(const std::vector<V3>& v, const std::vector<std::uint32_t>& ix, float mid_z, float from, float to, const std::vector<char>* skip = nullptr, std::vector<Spot>* spots = nullptr)
+        : mid(mid_z), low(from), levels(std::max(1, static_cast<int>(std::ceil((to - from) / step)))) {
+        r.assign(static_cast<std::size_t>(levels * turns), 0.f);
+        if (spots) spots->assign(r.size(), {});
+        for (std::size_t t = 0; t + 2 < ix.size(); t += 3) {
+            const V3 &a = v[ix[t]], &b = v[ix[t + 1]], &c = v[ix[t + 2]];
+            if (std::max({a[1], b[1], c[1]}) < from || std::min({a[1], b[1], c[1]}) > to) continue;
+            if (skip && ((*skip)[ix[t]] || (*skip)[ix[t + 1]] || (*skip)[ix[t + 2]])) continue;
+            const V3 ab = sub(b, a), ac = sub(c, a), n = cross(ab, ac), m = mul(add(add(a, b), c), 1.f / 3.f);
+            if (n[0] * m[0] + n[2] * (m[2] - mid) <= 0.f) continue;
+            const V3 bc = sub(c, b);
+            const int k = std::clamp(static_cast<int>(std::ceil(std::sqrt(std::max({dot(ab, ab), dot(ac, ac), dot(bc, bc)})) / 0.0025f)), 1, 80);
+            for (int i = 0; i <= k; ++i)
+                for (int j = 0; i + j <= k; ++j) {
+                    const V3 p = add(a, add(mul(ab, static_cast<float>(i) / static_cast<float>(k)), mul(ac, static_cast<float>(j) / static_cast<float>(k))));
+                    const int l = static_cast<int>(std::floor((p[1] - low) / step));
+                    if (l < 0 || l >= levels) continue;
+                    const float reach = std::hypot(p[0], p[2] - mid);
+                    const auto cell = static_cast<std::size_t>(l * turns + turn(p));
+                    if (reach <= r[cell]) continue;
+                    r[cell] = reach;
+                    if (spots) (*spots)[cell] = {static_cast<std::uint32_t>(t), static_cast<float>(i) / static_cast<float>(k), static_cast<float>(j) / static_cast<float>(k)};
+                }
+        }
+        for (int a = 0; a < turns; ++a) {
+            int before = -1;
+            for (int l = 0; l < levels; ++l) {
+                if (at(a, l) <= 0.f) continue;
+                for (int k = before + 1; before >= 0 && k < l; ++k) // a gap between two covered heights
+                    at(a, k) = at(a, before) + (at(a, l) - at(a, before)) * static_cast<float>(k - before) / static_cast<float>(l - before);
+                before = l;
+            }
+            top[static_cast<std::size_t>(a)] = before;
+        }
+    }
+    float height(int a) const { return low + step * static_cast<float>(top[static_cast<std::size_t>((a + turns) % turns)] + 1); } // of its upper edge there
+    // evened out (each spot the mean of the least round it: never past what is there), so what is fitted to it runs smooth. `slant`: by the
+    // middle of two spots as far to either side, so a waist that is wider at the side than in front does not count as uneven
+    void even_out(bool slant = false) {
+        auto least_of = r, mean_of = r;
+        const auto pass = [&](const std::vector<float>& from, std::vector<float>& to, bool mean) {
+            for (int l = 0; l < levels; ++l)
+                for (int a = 0; a < turns; ++a) {
+                    float x = 0.f, n = 0.f;
+                    for (int d = slant ? 0 : -2; d <= 2; ++d)
+                        if (const float y = beside(from, a, l, d, slant); y > 0.f) x = mean ? x + y : (n == 0.f ? y : std::min(x, y)), n += 1.f;
+                    if (at(a, l) > 0.f) to[static_cast<std::size_t>(l * turns + a)] = mean ? x / n : x;
+                }
+        };
+        pass(r, least_of, false);
+        pass(least_of, mean_of, true);
+        r = std::move(mean_of);
+    }
+    static float beside(const std::vector<float>& from, int a, int l, int d, bool both) {
+        const auto one = [&](int b) { return from[static_cast<std::size_t>(l * turns + (b + turns) % turns)]; };
+        const float x = one(a + d), y = both ? one(a - d) : x;
+        return x > 0.f && y > 0.f ? 0.5f * (x + y) : 0.f;
+    }
+    // the least it reaches round that spot (3 directions x 3 heights), 0: nothing there
+    float least(int a, int l, bool slant = false) const {
+        float out = 0.f;
+        for (int da = slant ? 0 : -1; da <= 1; ++da)
+            for (int dl = -1; dl <= 1; ++dl)
+                if (l + dl >= 0 && l + dl < levels)
+                    if (const float x = beside(r, a, l + dl, da, slant); x > 0.f && (out <= 0.f || x < out)) out = x;
+        return out;
+    }
+};
+// The middle (z) and the upper edge of a pair of trousers' waist
+std::array<float, 2> waist_of(const CasPartGeometry& pants) {
+    float high = -1e9f, z0 = 1e9f, z1 = -1e9f;
+    for (const auto& v : pants.model.vertices) high = std::max(high, v.position[1]);
+    for (const auto& v : pants.model.vertices)
+        if (v.position[1] > high - 0.10f) z0 = std::min(z0, v.position[2]), z1 = std::max(z1, v.position[2]);
+    return {0.5f * (z0 + z1), high};
+}
+// A new point between three of a part's points, by their shares (every array of the part grows by one)
+std::uint32_t between(CasPartGeometry& g, const std::array<std::uint32_t, 3>& from, const std::array<float, 3>& share) {
+    auto& m = g.model;
+    const auto mean = [&](const auto& of, int n, float* out) {
+        for (int k = 0; k < n; ++k) { out[k] = 0.f; for (std::size_t f = 0; f < 3; ++f) out[k] += share[f] * of(from[f])[k]; }
+    };
+    auto v = m.vertices[from[0]];
+    mean([&](std::uint32_t i) { return m.vertices[i].position; }, 3, v.position);
+    mean([&](std::uint32_t i) { return m.vertices[i].uv; }, 2, v.uv);
+    mean([&](std::uint32_t i) { return m.vertices[i].lightmap_uv; }, 2, v.lightmap_uv);
+    V3 t{}, b{}; // (the wire frame: the tangent in `normal`, the binormal in `decal_uv` and the last four bytes)
+    for (std::size_t f = 0; f < 3; ++f) {
+        const auto& x = m.vertices[from[f]];
+        float bz;
+        std::memcpy(&bz, x.tangent_frame, sizeof bz);
+        t = add(t, mul(V3{x.normal[0], x.normal[1], x.normal[2]}, share[f]));
+        b = add(b, mul(V3{x.decal_uv[0], x.decal_uv[1], bz}, share[f]));
+    }
+    for (auto* x : {&t, &b}) if (const float n = std::sqrt(dot(*x, *x)); n > 1e-6f) *x = mul(*x, 1.f / n);
+    for (std::size_t k = 0; k < 3; ++k) v.normal[k] = t[k];
+    v.decal_uv[0] = b[0];
+    v.decal_uv[1] = b[1];
+    std::memcpy(v.tangent_frame, &b[2], sizeof(float));
+    m.vertices.push_back(v);
+    if (auto& s = m.skin; s && s->joints.size() + 1 == m.vertices.size() && s->weights.size() + 1 == m.vertices.size()) {
+        std::array<std::pair<float, std::uint8_t>, 12> mix{};
+        std::size_t n = 0;
+        for (std::size_t f = 0; f < 3; ++f)
+            for (std::size_t k = 0; k < 4; ++k) {
+                const float x = share[f] * s->weights[from[f]][k];
+                if (x <= 0.f) continue;
+                const auto joint = s->joints[from[f]][k];
+                const auto end = mix.begin() + static_cast<std::ptrdiff_t>(n);
+                if (const auto had = std::find_if(mix.begin(), end, [&](const auto& y) { return y.second == joint; }); had != end) had->first += x;
+                else mix[n++] = {x, joint};
+            }
+        std::sort(mix.begin(), mix.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
+        const float sum = mix[0].first + mix[1].first + mix[2].first + mix[3].first;
+        std::array<std::uint8_t, 4> joints{};
+        std::array<float, 4> weights{};
+        for (std::size_t k = 0; k < 4; ++k) joints[k] = mix[k].second, weights[k] = sum > 0.f ? mix[k].first / sum : 0.f;
+        s->joints.push_back(joints);
+        s->weights.push_back(weights);
+    }
+    for (auto& target : g.morphs)
+        if (target.position.size() + 1 == m.vertices.size()) {
+            std::array<float, 3> d{};
+            mean([&](std::uint32_t i) { return target.position[i].data(); }, 3, d.data());
+            target.position.push_back(d);
+        }
+    if (g.coord_index.size() + 1 == m.vertices.size()) g.coord_index.push_back(-1);
+    if (g.authored_normal.size() + 1 == m.vertices.size()) {
+        std::array<float, 3> d{};
+        mean([&](std::uint32_t i) { return g.authored_normal[i].data(); }, 3, d.data());
+        g.authored_normal.push_back(d);
+    }
+    return static_cast<std::uint32_t>(m.vertices.size() - 1);
+}
+// The points of a part that hang on the arms (more than half their weight), not on the body
+std::vector<char> arm_points(const CasPartGeometry& g) {
+    const auto& m = g.model;
+    std::vector<char> arm(m.vertices.size(), 0);
+    if (!m.skin || m.skin->joints.size() != arm.size() || m.skin->weights.size() != arm.size()) return arm;
+    std::vector<char> joint(m.skin->joint_names.size(), 0);
+    for (std::size_t j = 0; j < joint.size(); ++j) {
+        std::string n = m.skin->joint_names[j];
+        for (auto& c : n) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        joint[j] = n.find("ARM") != std::string::npos || n.find("HAND") != std::string::npos;
+    }
+    for (std::size_t i = 0; i < arm.size(); ++i) {
+        float w = 0.f;
+        for (std::size_t k = 0; k < 4; ++k)
+            if (const auto j = m.skin->joints[i][k]; j < joint.size() && joint[j]) w += m.skin->weights[i][k];
+        arm[i] = w > 0.5f;
+    }
+    return arm;
+}
+// The body-shape ends corrected as fit_garment does: `base` the new points, `end` the points wanted at that end, `own` the part's offsets there
+void correct_end(CasPartGeometry& g, const std::vector<V3>& base, const std::vector<V3>& end, const std::vector<V3>& own, const char* name) {
+    CasMorphTarget t{name, {}};
+    bool any = false;
+    t.position.reserve(base.size());
+    for (std::size_t v = 0; v < base.size(); ++v) {
+        const V3 d = sub(sub(end[v], base[v]), own[v]);
+        any = any || std::abs(d[0]) + std::abs(d[1]) + std::abs(d[2]) > 1e-5f;
+        t.position.push_back(d);
+    }
+    if (any) g.morphs.push_back(std::move(t));
+}
+// A part's lower open edge (edges of one triangle, by position, the part above them) lengthened straight down in rings, each point to the
+// height `to` gives for it (nullopt: left as it is), its picture mirrored at the edge
+template <typename To> void lengthen(CasPartGeometry& g, const To& to) {
+    auto& m = g.model;
+    const auto place = weld(positions_of(g)).group_of;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, int> uses;
+    for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3)
+        for (std::size_t k = 0; k < 3; ++k) ++uses[std::minmax(place[m.indices[t + k]], place[m.indices[t + (k + 1) % 3]])];
+    const auto at = [&](std::uint32_t i) { return V3{m.vertices[i].position[0], m.vertices[i].position[1], m.vertices[i].position[2]}; };
+    struct Edge { std::uint32_t a, b, over; };
+    std::vector<Edge> rim;
+    for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3)
+        for (std::size_t k = 0; k < 3; ++k) {
+            const auto a = m.indices[t + k], b = m.indices[t + (k + 1) % 3], c = m.indices[t + (k + 2) % 3];
+            if (uses[std::minmax(place[a], place[b])] == 1 && at(c)[1] > 0.5f * (at(a)[1] + at(b)[1]) && to(at(a)) && to(at(b))) rim.push_back({a, b, c});
+        }
+    constexpr int rings = 9;
+    std::map<std::uint32_t, std::vector<std::uint32_t>> strands; // under each point of the edge, from it down
+    const auto strand = [&](std::uint32_t i, std::uint32_t over) -> const std::vector<std::uint32_t>& {
+        auto& s = strands[i];
+        if (!s.empty()) return s;
+        s.push_back(i);
+        const auto start = m.vertices[i], up = m.vertices[over];
+        const float rise = std::max(0.004f, up.position[1] - start.position[1]), end = *to(at(i));
+        for (int k = 1; k <= rings; ++k) {
+            const float down = (start.position[1] - end) * static_cast<float>(k) / static_cast<float>(rings), off = std::fmod(down, 0.024f), back = std::min(off, 0.024f - off) / rise; // (to and fro over its lowest 12 mm: further up is the navel)
+            const auto n = between(g, {i, i, i}, {1.f, 0.f, 0.f});
+            auto& v = m.vertices[n];
+            v.position[1] = start.position[1] - down;
+            for (int c = 0; c < 2; ++c) {
+                v.uv[c] = start.uv[c] + (up.uv[c] - start.uv[c]) * back;
+            }
+            // (its second picture, the tattoos', goes straight on: mirrored, one over the belly's edge came again upside down; empty for the next 28 mm)
+            v.lightmap_uv[0] = start.lightmap_uv[0];
+            v.lightmap_uv[1] = start.lightmap_uv[1] + (start.lightmap_uv[1] - up.lightmap_uv[1]) * std::min(down, 0.028f) / rise;
+            s.push_back(n);
+        }
+        return s;
+    };
+    for (const auto& e : rim) {
+        const auto a = strand(e.a, e.over), b = strand(e.b, e.over);
+        for (std::size_t k = 0; k + 1 < a.size(); ++k) m.indices.insert(m.indices.end(), {b[k], a[k], a[k + 1], b[k], a[k + 1], b[k + 1]});
+    }
+}
+} // namespace
+
+namespace {
+// whether a part (its arms left out) goes round the body between two heights over the trousers' upper edge
+bool rounds(const CasPartGeometry& arms, const CasPartGeometry& pants, float from, float to) {
+    if (arms.model.indices.empty() || pants.model.vertices.empty()) return false;
+    const auto [mid, high] = waist_of(pants);
+    const auto arm = arm_points(arms);
+    const Shell skin(positions_of(arms), arms.model.indices, mid, high + from, high + to, &arm);
+    return std::count_if(skin.top.begin(), skin.top.end(), [](int l) { return l >= 0; }) > Shell::turns * 3 / 4;
+}
+} // namespace
+bool has_belly(const CasPartGeometry& arms, const CasPartGeometry& pants) { return rounds(arms, pants, -0.03f, 0.10f); }
+bool covers_waist(const CasPartGeometry& top, const CasPartGeometry& pants) { return rounds(top, pants, -0.06f, -0.02f); }
+
+std::size_t widen_waist(CasPartGeometry& pants, const CasPartGeometry& torso) {
+    constexpr float slack = 0.002f, most = 0.03f, depth = 0.12f;
+    constexpr int band = 8; // (levels: their upper 3 cm)
+    auto& m = pants.model;
+    if (m.vertices.empty() || torso.model.vertices.empty()) return 0;
+    const auto [mid, high] = waist_of(pants);
+    const float low = high - 0.20f;
+    const auto offset = [](std::vector<V3> p, const std::vector<V3>& by) { for (std::size_t i = 0; i < p.size(); ++i) p[i] = add(p[i], by[i]); return p; };
+    const auto round = [](int a) { return static_cast<std::size_t>((a + Shell::turns) % Shell::turns); };
+    const auto arm = arm_points(torso);
+    std::size_t moved = 0;
+    const auto widened = [&](std::vector<V3> at, const std::vector<V3>& body) {
+        const Shell waist(at, m.indices, mid, low, high + 0.004f), skin(body, torso.model.indices, mid, low, high + 0.004f, &arm); // (a torso that ends over their edge, on its own game's body, asks for nothing)
+        std::array<float, Shell::turns> need{}, wide{}, by{};
+        for (int a = 0; a < Shell::turns; ++a)
+            for (int l = waist.top[round(a)]; l >= 0 && l > waist.top[round(a)] - band; --l) {
+                const float r = waist.at(a, l), out = skin.at(a, l) - r;
+                if (r > 0.f && out > slack) need[round(a)] = std::max(need[round(a)], std::min(most, out));
+            }
+        for (int a = 0; a < Shell::turns; ++a) for (int d = -2; d <= 2; ++d) wide[round(a)] = std::max(wide[round(a)], need[round(a + d)]);
+        for (int a = 0; a < Shell::turns; ++a) for (int d = -5; d <= 5; ++d) by[round(a)] += wide[round(a + d)] / 11.f;
+        for (auto& p : at) {
+            const int a = waist.turn(p);
+            const float reach = std::hypot(p[0], p[2] - mid);
+            if (waist.top[static_cast<std::size_t>(a)] < 0 || reach < 0.05f) continue;
+            const float t = std::clamp((p[1] - waist.height(a)) / depth + 1.f, 0.f, 1.f), x = by[static_cast<std::size_t>(a)] * t * t * (3.f - 2.f * t);
+            if (x < 0.0002f) continue;
+            p[0] *= (reach + x) / reach;
+            p[2] = mid + (p[2] - mid) * (reach + x) / reach;
+            ++moved;
+        }
+        return at;
+    };
+    const auto at = positions_of(pants), body = positions_of(torso);
+    const auto fat = shape_offsets(pants, true), thin = shape_offsets(pants, false);
+    const auto base = widened(at, body), fat_end = widened(offset(at, fat), offset(body, shape_offsets(torso, true))), thin_end = widened(offset(at, thin), offset(body, shape_offsets(torso, false)));
+    for (std::size_t i = 0; i < base.size(); ++i) for (std::size_t k = 0; k < 3; ++k) m.vertices[i].position[k] = base[i][k];
+    correct_end(pants, base, fat_end, fat, "fat_wide");
+    correct_end(pants, base, thin_end, thin, "thin_wide");
+    return moved;
+}
+
+std::size_t tuck_torso(CasPartGeometry& torso, const CasPartGeometry& pants) {
+    constexpr float room = 0.0035f, ease = 0.06f, depth = 0.10f, bend = 0.045f, fine = 0.013f, wide = 0.24f;
+    if (torso.model.vertices.empty() || pants.model.vertices.empty()) return 0;
+    const auto [mid, high] = waist_of(pants);
+    const float low = high - 0.20f;
+    const auto pants_at = positions_of(pants);
+    const auto& pants_ix = pants.model.indices;
+    Shell waist(pants_at, pants_ix, mid, low, high + 0.004f);
+    if (std::none_of(waist.top.begin(), waist.top.end(), [](int l) { return l >= 0; })) return 0;
+    waist.even_out(true);
+    auto& m = torso.model;
+    const auto near_body = [&](const SkateVertex& v) { return std::hypot(v.position[0], v.position[2] - mid) < wide; };
+    // its long edges near the waist split (one rule for both sides of an edge and of a texture seam: no crack opens)
+    const std::size_t before = m.vertices.size();
+    for (int round = 0; round < 4; ++round) {
+        std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> halves;
+        std::vector<std::uint32_t> out;
+        out.reserve(m.indices.size() * 2);
+        const auto half = [&](std::uint32_t i, std::uint32_t j) -> std::optional<std::uint32_t> {
+            const auto &a = m.vertices[i], &b = m.vertices[j];
+            const V3 d{a.position[0] - b.position[0], a.position[1] - b.position[1], a.position[2] - b.position[2]};
+            if (std::min(a.position[1], b.position[1]) > high + ease || dot(d, d) <= fine * fine || !near_body(a) || !near_body(b)) return std::nullopt;
+            const auto key = std::minmax(i, j);
+            if (const auto it = halves.find(key); it != halves.end()) return it->second;
+            const auto v = between(torso, {key.first, key.second, key.first}, {0.5f, 0.5f, 0.f});
+            halves.emplace(key, v);
+            return v;
+        };
+        for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+            std::array<std::uint32_t, 3> p{m.indices[t], m.indices[t + 1], m.indices[t + 2]};
+            std::array<std::optional<std::uint32_t>, 3> h{half(p[0], p[1]), half(p[1], p[2]), half(p[2], p[0])};
+            const int n = (h[0] ? 1 : 0) + (h[1] ? 1 : 0) + (h[2] ? 1 : 0);
+            // turned so that with one half it is the first edge's, with two the last edge has none
+            while ((n == 1 && !h[0]) || (n == 2 && h[2])) std::rotate(p.begin(), p.begin() + 1, p.end()), std::rotate(h.begin(), h.begin() + 1, h.end());
+            if (n == 0) out.insert(out.end(), {p[0], p[1], p[2]});
+            else if (n == 1) out.insert(out.end(), {p[0], *h[0], p[2], *h[0], p[1], p[2]});
+            else if (n == 2) out.insert(out.end(), {*h[0], p[1], *h[1], p[0], *h[0], *h[1], p[0], *h[1], p[2]});
+            else out.insert(out.end(), {p[0], *h[0], *h[2], *h[0], p[1], *h[1], *h[2], *h[1], p[2], *h[0], *h[1], *h[2]});
+        }
+        const bool done = halves.empty();
+        m.indices = std::move(out);
+        if (done) break;
+    }
+    // its lower edge lengthened down into the trousers
+    lengthen(torso, [&](const V3& p) -> std::optional<float> {
+        if (std::hypot(p[0], p[2] - mid) >= wide || p[1] > high + 0.10f) return std::nullopt;
+        const int a = waist.turn(p);
+        return std::min(p[1], waist.top[static_cast<std::size_t>(a)] >= 0 ? waist.height(a) : p[1]) - depth;
+    });
+    // kept inside the trousers: under their upper edge `room` inside them, above it easing back to its own shape
+    auto apart = arm_points(torso); // (and what is no part of the body there: judged at the base shape, a fat one reaches further)
+    for (std::size_t i = 0; i < apart.size(); ++i) apart[i] = apart[i] || !near_body(m.vertices[i]);
+    const auto tucked = [&](std::vector<V3> at, const Shell& in) {
+        for (std::size_t i = 0; i < at.size(); ++i) {
+            auto& p = at[i];
+            const float reach = std::hypot(p[0], p[2] - in.mid);
+            if (apart[i] || reach < 0.01f) continue;
+            const int a = in.turn(p), top = in.top[static_cast<std::size_t>(a)];
+            if (top < 0) continue;
+            const float over = p[1] - in.height(a);
+            if (over > ease) continue;
+            const int level = std::clamp(static_cast<int>((p[1] - in.low) / Shell::step), 0, top);
+            const float turn = (std::atan2(p[0], p[2] - in.mid) / 6.2831853f + 1.f) * Shell::turns - 0.5f, part = turn - std::floor(turn);
+            const int b = static_cast<int>(std::floor(turn));
+            const float one = in.least(b, level, true), two = in.least(b + 1, level, true), limit = one <= 0.f ? two : two <= 0.f ? one : one + (two - one) * part;
+            if (limit <= 0.f) continue;
+            // (further in the further down: bent at the lap, the skin right behind the waistband came through it. Hardly at first: straight in from their
+            // edge, one looked past it into them from above)
+            const float in_by = over > -0.03f ? 25.f * over * over : std::min(-1.5f * over - 0.0225f, 0.045f);
+            float to = std::max(0.02f, limit - room + (over > 0.f ? 0.8f * over : -in_by));
+            if (to >= reach) continue;
+            if (over > 0.f) { const float t = over / ease; to += (reach - to) * t * t * (3.f - 2.f * t); } // (its own shape again at `ease`: no ledge round a belly)
+            p[0] *= to / reach;
+            p[2] = in.mid + (p[2] - in.mid) * to / reach;
+        }
+        return at;
+    };
+    const auto offset = [](std::vector<V3> at, const std::vector<V3>& by) { for (std::size_t i = 0; i < at.size(); ++i) at[i] = add(at[i], by[i]); return at; };
+    const auto at = positions_of(torso);
+    const auto base = tucked(at, waist);
+    const auto fat = shape_offsets(torso, true), thin = shape_offsets(torso, false);
+    Shell fat_waist(offset(pants_at, shape_offsets(pants, true)), pants_ix, mid, low, high + 0.03f), thin_waist(offset(pants_at, shape_offsets(pants, false)), pants_ix, mid, low, high + 0.03f);
+    fat_waist.even_out(true);
+    thin_waist.even_out(true);
+    const auto fat_end = tucked(offset(at, fat), fat_waist), thin_end = tucked(offset(at, thin), thin_waist);
+    for (std::size_t i = 0; i < base.size(); ++i) for (std::size_t k = 0; k < 3; ++k) m.vertices[i].position[k] = base[i][k];
+    correct_end(torso, base, fat_end, fat, "fat_fit");
+    correct_end(torso, base, thin_end, thin, "thin_fit");
+    // and it moves with the waistband round it
+    CasPartGeometry band = pants;
+    band.model.indices.clear();
+    for (std::size_t t = 0; t + 2 < pants_ix.size(); t += 3)
+        if (std::max({pants_at[pants_ix[t]][1], pants_at[pants_ix[t + 1]][1], pants_at[pants_ix[t + 2]][1]}) > high - 0.14f) band.model.indices.insert(band.model.indices.end(), {pants_ix[t], pants_ix[t + 1], pants_ix[t + 2]});
+    const std::array<const CasPartGeometry*, 1> body{&band};
+    // (all of it below their edge, however far in: left partly on the spine, the belly came out through the fly in a crouch. Above it less and less over
+    // 4.5 cm: over 15 the belly caved in over the waistband in a crouch, where on Skate 3's own trousers it hangs over it)
+    std::vector<float> with(m.vertices.size(), 0.f);
+    for (std::size_t i = 0; i < with.size(); ++i) {
+        const int a = waist.turn(base[i]);
+        if (apart[i] || waist.top[static_cast<std::size_t>(a)] < 0) continue;
+        float edge = 0.f, n = 0.f; // (evened out: it goes up and down in steps)
+        for (int d = -2; d <= 2; ++d)
+            if (waist.top[static_cast<std::size_t>((a + d + Shell::turns) % Shell::turns)] >= 0) edge += waist.height(a + d), n += 1.f;
+        const float t = base[i][1] < waist.height(a) ? 1.f : std::clamp(1.f - (base[i][1] - edge / n) / bend, 0.f, 1.f);
+        with[i] = t * t * (3.f - 2.f * t);
+    }
+    transfer_skin_weights(torso, body, 0.30f, 0.40f, [&](std::size_t i) { return with[i]; });
+    return m.vertices.size() - before;
+}
+
+std::size_t close_hem(CasPartGeometry& top, const CasPartGeometry& pants) {
+    constexpr float room = 0.004f, depth = 0.05f, overlap = 0.008f, most = 0.10f;
+    if (top.model.vertices.empty() || pants.model.vertices.empty()) return 0;
+    const auto [mid, high] = waist_of(pants);
+    const float low = high - 0.16f;
+    Shell waist(positions_of(pants), pants.model.indices, mid, low, high + 0.004f);
+    waist.even_out();
+    const auto arm = arm_points(top);
+    std::vector<Shell::Spot> spots;
+    const Shell cover(positions_of(top), top.model.indices, mid, low, high + 0.24f, &arm, &spots);
+    std::array<int, Shell::turns> hem{};
+    std::array<char, Shell::turns> open{};
+    for (int a = 0; a < Shell::turns; ++a) {
+        auto& h = hem[static_cast<std::size_t>(a)] = -1;
+        for (int l = 0; l < cover.levels && h < 0; ++l) if (spots[static_cast<std::size_t>(l * Shell::turns + a)].triangle != Shell::none) h = l;
+        if (h < 0 || waist.top[static_cast<std::size_t>(a)] < 0) continue;
+        const float over = low + Shell::step * static_cast<float>(h) - waist.height(a);
+        open[static_cast<std::size_t>(a)] = over > -overlap && over < most;
+    }
+    // (36 degrees of it at least: an open jacket's front edges are no hem, slivers of cloth hung from them)
+    for (int a = 0; a < Shell::turns; ++a) {
+        const auto is = [&](int i) -> char& { return open[static_cast<std::size_t>((i + Shell::turns) % Shell::turns)]; };
+        if (!is(a) || is(a - 1)) continue;
+        int run = 1;
+        while (run < Shell::turns && is(a + run)) ++run;
+        if (run < 12) for (int k = 0; k < run; ++k) is(a + k) = 0;
+    }
+    if (std::none_of(open.begin(), open.end(), [](char x) { return x; })) return 0;
+    // a strip of its own, taken from the cloth over the hem as a mirror shows it, from just inside the hem over the waistband's edge down into it
+    CasPartGeometry strip = top;
+    auto& m = strip.model;
+    m.indices.clear();
+    const std::size_t first = m.vertices.size();
+    constexpr int rings = 8;
+    std::array<std::uint32_t, Shell::turns> column{};
+    std::array<char, Shell::turns> made{};
+    for (int a = 0; a < Shell::turns; ++a) {
+        const auto near_open = [&](int d) { return open[static_cast<std::size_t>((a + d + Shell::turns) % Shell::turns)] != 0; };
+        const int h = hem[static_cast<std::size_t>(a)];
+        if (h < 0 || waist.top[static_cast<std::size_t>(a)] < 0 || !(near_open(-1) || near_open(0) || near_open(1))) continue;
+        made[static_cast<std::size_t>(a)] = 1;
+        column[static_cast<std::size_t>(a)] = static_cast<std::uint32_t>(m.vertices.size());
+        const float from = low + Shell::step * (static_cast<float>(h) + 3.5f), edge = waist.height(a), to = std::min(from, edge) - depth;
+        const float start = std::min(cover.least(a, h), cover.least(a, std::min(h + 2, cover.levels - 1))) - 0.0015f, w = (static_cast<float>(a) + 0.5f) / static_cast<float>(Shell::turns) * 6.2831853f;
+        for (int k = 0; k <= rings; ++k) {
+            const float y = from + (to - from) * static_cast<float>(k) / static_cast<float>(rings);
+            int l = h + static_cast<int>((from - y) / Shell::step);
+            while (l > h && (l >= cover.levels || spots[static_cast<std::size_t>(l * Shell::turns + a)].triangle == Shell::none)) --l;
+            const auto& spot = spots[static_cast<std::size_t>(l * Shell::turns + a)];
+            const auto n = between(strip, {top.model.indices[spot.triangle], top.model.indices[spot.triangle + 1], top.model.indices[spot.triangle + 2]}, {1.f - spot.b - spot.c, spot.b, spot.c});
+            const float inside = waist.least(a, std::clamp(static_cast<int>((y - low) / Shell::step), 0, waist.top[static_cast<std::size_t>(a)])) - room;
+            const float reach = y <= edge || from <= edge ? std::min(start, inside) : std::min(start, inside + (start - inside) * (y - edge) / (from - edge));
+            auto& p = m.vertices[n].position;
+            p[0] = std::sin(w) * reach;
+            p[1] = y;
+            p[2] = mid + std::cos(w) * reach;
+        }
+    }
+    for (int a = 0; a < Shell::turns; ++a) {
+        const int b = (a + 1) % Shell::turns;
+        if (!made[static_cast<std::size_t>(a)] || !made[static_cast<std::size_t>(b)]) continue;
+        for (int k = 0; k < rings; ++k) {
+            const auto x = column[static_cast<std::size_t>(a)] + static_cast<std::uint32_t>(k), y = column[static_cast<std::size_t>(b)] + static_cast<std::uint32_t>(k);
+            m.indices.insert(m.indices.end(), {x, x + 1, y, y, x + 1, y + 1}); // (a to b runs to the skater's left at the front: facing out)
+        }
+    }
+    // and inside them at each end of Body Shape (its cloth swells as the top does, more or less than they do)
+    const auto at = positions_of(strip), pants_at = positions_of(pants);
+    for (const bool fat : {true, false}) {
+        const auto own = shape_offsets(strip, fat), theirs = shape_offsets(pants, fat);
+        auto worn = pants_at, end = at;
+        for (std::size_t i = 0; i < worn.size(); ++i) worn[i] = add(worn[i], theirs[i]);
+        Shell in(worn, pants.model.indices, mid, low, high + 0.03f);
+        in.even_out();
+        for (std::size_t i = 0; i < end.size(); ++i) {
+            auto& p = end[i];
+            p = add(p, own[i]);
+            if (i < first) continue;
+            const float reach = std::hypot(p[0], p[2] - mid);
+            const int a = in.turn(p), t = in.top[static_cast<std::size_t>(a)];
+            if (t < 0 || reach < 0.01f || (p[1] >= in.height(a) && at[i][1] >= waist.height(waist.turn(at[i])))) continue; // (over the edge at both shapes; at one only, it is under it half way)
+            const float to = in.least(a, std::clamp(static_cast<int>((p[1] - low) / Shell::step), 0, t)) - room;
+            p[0] *= to / reach;
+            p[2] = mid + (p[2] - mid) * to / reach;
+        }
+        correct_end(strip, at, end, own, fat ? "fat_fit" : "thin_fit");
+    }
+    // its lower end moves with the trousers, the top's own points stay as they are
+    const std::array<const CasPartGeometry*, 1> body{&pants};
+    transfer_skin_weights(strip, body, 0.010f, 0.035f, [&](std::size_t v) { return v < first ? 0.f : 1.f; });
+    m.indices.insert(m.indices.begin(), top.model.indices.begin(), top.model.indices.end());
+    top = std::move(strip);
+    return top.model.vertices.size() - first;
+}
+
+CasPartGeometry swollen(const CasPartGeometry& part, float by) {
+    auto out = part;
+    const auto at = positions_of(part);
+    const auto welded = weld(at);
+    std::vector<V3> normal(welded.at.size(), V3{0.f, 0.f, 0.f});
+    const auto& ix = part.model.indices;
+    for (std::size_t t = 0; t + 2 < ix.size(); t += 3) {
+        const V3 n = cross(sub(at[ix[t + 1]], at[ix[t]]), sub(at[ix[t + 2]], at[ix[t]])); // (its length: the larger triangles count more)
+        for (std::size_t k = 0; k < 3; ++k) { auto& m = normal[welded.group_of[ix[t + k]]]; m = add(m, n); }
+    }
+    for (std::size_t i = 0; i < at.size(); ++i) {
+        const V3& n = normal[welded.group_of[i]];
+        if (const float len = std::sqrt(dot(n, n)); len > 1e-12f) for (std::size_t k = 0; k < 3; ++k) out.model.vertices[i].position[k] += n[k] / len * by;
+    }
+    return out;
+}
+
+std::size_t leg_weights(CasPartGeometry& shorts, const CasPartGeometry& legs) {
+    if (!shorts.model.skin || !legs.model.skin) return 0;
+    // a point's side by its joints: 1 left, -1 right, 0 neither
+    const auto sides = [](const CasPartGeometry& g) {
+        const auto& s = *g.model.skin;
+        std::vector<int> joint(s.joint_names.size(), 0), out(s.joints.size(), 0);
+        for (std::size_t j = 0; j < joint.size(); ++j) {
+            std::string n = s.joint_names[j];
+            for (auto& c : n) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            joint[j] = n.starts_with("LEFT") ? 1 : n.starts_with("RIGHT") ? -1 : 0;
+        }
+        for (std::size_t v = 0; v < out.size(); ++v) {
+            float sum = 0.f;
+            for (std::size_t k = 0; k < 4; ++k) if (s.joints[v][k] < joint.size()) sum += s.weights[v][k] * static_cast<float>(joint[s.joints[v][k]]);
+            out[v] = sum > 0.2f ? 1 : sum < -0.2f ? -1 : 0;
+        }
+        return out;
+    };
+    const auto mine = sides(shorts), theirs = sides(legs);
+    std::size_t changed = 0;
+    for (const int side : {1, -1}) {
+        CasPartGeometry leg = legs;
+        leg.model.indices.clear();
+        const auto& ix = legs.model.indices;
+        for (std::size_t t = 0; t + 2 < ix.size(); t += 3)
+            if (theirs[ix[t]] + theirs[ix[t + 1]] + theirs[ix[t + 2]] != -3 * side && theirs[ix[t]] != -side) leg.model.indices.insert(leg.model.indices.end(), {ix[t], ix[t + 1], ix[t + 2]});
+        const std::array<const CasPartGeometry*, 1> body{&leg};
+        changed += transfer_skin_weights(shorts, body, 0.08f, 0.14f, [&](std::size_t v) { return mine[v] == side || (mine[v] == 0 && side == 1) ? 1.f : 0.f; });
+    }
+    return changed;
+}
+
+std::size_t waist_weights(CasPartGeometry& pants, const CasPartGeometry& reference, bool as_waistband, float depth) {
+    if (pants.model.vertices.empty() || reference.model.vertices.empty()) return 0;
+    const auto [mid, high] = waist_of(pants);
+    const std::array<const CasPartGeometry*, 1> body{&reference};
+    const auto at = positions_of(pants);
+    const auto share = [&](std::size_t v) {
+        const float t = std::clamp((at[v][1] - (high - depth)) / (0.5f * depth), 0.f, 1.f);
+        return t * t * (3.f - 2.f * t);
+    };
+    if (!as_waistband) return transfer_skin_weights(pants, body, 0.08f, 0.14f, share);
+    // each point where the reference is a quarter as far under its own upper edge
+    const auto [their_mid, their_high] = waist_of(reference);
+    const Shell own(at, pants.model.indices, mid, high - 0.30f, high + 0.004f), theirs(positions_of(reference), reference.model.indices, their_mid, their_high - 0.30f, their_high + 0.004f);
+    CasPartGeometry there = pants;
+    for (std::size_t v = 0; v < at.size(); ++v) {
+        const auto a = static_cast<std::size_t>(own.turn(at[v]));
+        const float edge = own.top[a] >= 0 ? own.height(static_cast<int>(a)) : high, theirs_edge = theirs.top[a] >= 0 ? theirs.height(static_cast<int>(a)) : their_high;
+        there.model.vertices[v].position[1] = theirs_edge - 0.25f * (edge - at[v][1]);
+    }
+    const auto changed = transfer_skin_weights(there, body, 0.08f, 0.14f, share);
+    pants.model.skin = std::move(there.model.skin);
+    return changed;
+}
+
+std::size_t line_waist(CasPartGeometry& pants) {
+    constexpr float depth = 0.14f, floor_at = 0.08f;
+    auto& m = pants.model;
+    if (m.vertices.empty()) return 0;
+    const auto [mid, high] = waist_of(pants);
+    const auto at = positions_of(pants);
+    std::vector<Shell::Spot> spots;
+    const Shell waist(at, m.indices, mid, high - 0.28f, high + 0.004f, nullptr, &spots);
+    const auto inside = [&](std::uint32_t i) { // (of each direction's own upper edge: many slant)
+        const int a = waist.turn(at[i]);
+        return waist.top[static_cast<std::size_t>(a)] >= 0 && at[i][1] > waist.height(a) - depth;
+    };
+    std::map<std::uint32_t, std::uint32_t> copies;
+    const auto copy = [&](std::uint32_t i) {
+        const auto [it, fresh] = copies.emplace(i, 0);
+        if (fresh) {
+            it->second = between(pants, {i, i, i}, {1.f, 0.f, 0.f});
+            auto& v = m.vertices[it->second];
+            for (float& x : v.normal) x = -x; // (its normal is tangent x binormal)
+            if (pants.coord_index.size() == m.vertices.size()) pants.coord_index.back() = pants.coord_index[i]; // it moves with the same bit of cloth
+        }
+        return it->second;
+    };
+    const std::size_t count = m.indices.size();
+    for (std::size_t t = 0; t + 2 < count; t += 3) {
+        const auto a = m.indices[t], b = m.indices[t + 1], c = m.indices[t + 2];
+        if (inside(a) || inside(b) || inside(c)) { const std::array<std::uint32_t, 3> back{copy(a), copy(c), copy(b)}; m.indices.insert(m.indices.end(), back.begin(), back.end()); }
+    }
+    // and 8 cm down a floor of the same cloth across them, facing up: from straight above one looked past the belly down wide ones
+    std::vector<std::uint32_t> ring;
+    for (int a = 0; a < Shell::turns; a += 3) {
+        int l = waist.top[static_cast<std::size_t>(a)] - static_cast<int>(floor_at / Shell::step);
+        while (l > 0 && spots[static_cast<std::size_t>(l * Shell::turns + a)].triangle == Shell::none) --l;
+        if (l <= 0) continue;
+        const auto& s = spots[static_cast<std::size_t>(l * Shell::turns + a)];
+        ring.push_back(between(pants, {m.indices[s.triangle], m.indices[s.triangle + 1], m.indices[s.triangle + 2]}, {1.f - s.b - s.c, s.b, s.c}));
+        if (pants.coord_index.size() == m.vertices.size()) pants.coord_index.back() = pants.coord_index[m.indices[s.triangle]];
+        auto& p = m.vertices[ring.back()].position;
+        const float reach = std::hypot(p[0], p[2] - mid), to = reach > 0.02f ? (reach - 0.002f) / reach : 1.f;
+        p[0] *= to;
+        p[2] = mid + (p[2] - mid) * to;
+    }
+    if (const auto n = ring.size(); n >= 12) {
+        const auto middle = between(pants, {ring[0], ring[n / 3], ring[2 * n / 3]}, {1.f / 3.f, 1.f / 3.f, 1.f / 3.f});
+        if (pants.coord_index.size() == m.vertices.size()) pants.coord_index.back() = pants.coord_index[ring[0]];
+        for (std::size_t i = 0; i < n; ++i) m.indices.insert(m.indices.end(), {middle, ring[i], ring[(i + 1) % n]});
+    }
+    return (m.indices.size() - count) / 3;
+}
+
+std::size_t belt_on(CasPartGeometry& belt, const CasPartGeometry& pants, bool raise) {
+    constexpr float room = 0.0015f, most = 0.05f, under_edge = 0.005f, as_made = 0.010f;
+    auto& m = belt.model;
+    const auto& ix = pants.model.indices;
+    if (m.vertices.empty() || ix.empty()) return 0;
+    const auto [mid, high] = waist_of(pants);
+    const float low = high - 0.30f;
+    const auto round = [](int a) { return static_cast<std::size_t>((a + Shell::turns) % Shell::turns); };
+    const auto offset = [](std::vector<V3> p, const std::vector<V3>& by) { for (std::size_t i = 0; i < p.size(); ++i) p[i] = add(p[i], by[i]); return p; };
+    using Ring = std::array<float, Shell::turns>;
+    const auto even = [&](const Ring& x) { // where it is not known (0) as beside it, then the middle one of nine, then their mean
+        auto full = x, middle = x, out = x;
+        if (std::none_of(x.begin(), x.end(), [](float y) { return y != 0.f; })) return x;
+        for (int a = 0; a < Shell::turns; ++a)
+            for (int d = 1; full[round(a)] == 0.f; ++d) full[round(a)] = x[round(a - d)] != 0.f ? x[round(a - d)] : x[round(a + d)];
+        for (int a = 0; a < Shell::turns; ++a) {
+            std::array<float, 9> near{};
+            for (int d = -4; d <= 4; ++d) near[static_cast<std::size_t>(d + 4)] = full[round(a + d)];
+            std::nth_element(near.begin(), near.begin() + 4, near.end());
+            middle[round(a)] = near[4];
+        }
+        for (int a = 0; a < Shell::turns; ++a) {
+            out[round(a)] = 0.f;
+            for (int d = -4; d <= 4; ++d) out[round(a)] += middle[round(a + d)] / 9.f;
+        }
+        return out;
+    };
+    const auto pants_at = positions_of(pants);
+    // the waistband it belongs on: the trousers' upper edge without boxers that show over it (a piece of the mesh of its own, all round and
+    // short: on Skate 1's low jeans the belt sat on the boxers)
+    std::vector<std::uint32_t> piece(pants_at.size());
+    for (std::uint32_t i = 0; i < piece.size(); ++i) piece[i] = i;
+    const auto root = [&](std::uint32_t i) { while (piece[i] != i) i = piece[i] = piece[piece[i]]; return i; };
+    for (std::size_t t = 0; t + 2 < ix.size(); t += 3) piece[root(ix[t])] = root(ix[t + 1]), piece[root(ix[t + 1])] = root(ix[t + 2]);
+    struct Piece { float low = 1e9f, high = -1e9f; std::set<int> round; };
+    std::map<std::uint32_t, Piece> pieces;
+    for (const auto i : ix) {
+        auto& p = pieces[root(i)];
+        p.low = std::min(p.low, pants_at[i][1]);
+        p.high = std::max(p.high, pants_at[i][1]);
+        p.round.insert(static_cast<int>(std::floor((std::atan2(pants_at[i][0], pants_at[i][2] - mid) / 6.2831853f + 1.f) * 12.f)) % 12);
+    }
+    std::vector<std::uint32_t> cloth;
+    for (std::size_t t = 0; t + 2 < ix.size(); t += 3)
+        if (const auto& p = pieces[root(ix[t])]; !(p.high > high - 0.03f && p.low > high - 0.16f && p.round.size() >= 9)) cloth.insert(cloth.end(), {ix[t], ix[t + 1], ix[t + 2]});
+    Shell own(pants_at, cloth.empty() ? ix : cloth, mid, low, high + 0.03f);
+    own.even_out(); // (without the belt loops, which it runs through)
+    const auto at = positions_of(belt);
+    Ring edge{}, top{}, up{};
+    for (int a = 0; a < Shell::turns; ++a) if (own.top[round(a)] >= 0) edge[round(a)] = own.height(a);
+    for (const auto& p : at) { auto& t = top[static_cast<std::size_t>(own.turn(p))]; t = std::max(t, p[1]); }
+    edge = even(even(edge)); // (a calm line: not each dip of the cloth)
+    top = even(even(top));
+    // up or down and tilted as one flat ring: each bit on its own, a belt with a big buckle humped at the back
+    std::array<float, 3> ring{}; // the mean, by the front, by the side
+    for (int a = 0; a < Shell::turns; ++a) {
+        const float w = (static_cast<float>(a) + 0.5f) / static_cast<float>(Shell::turns) * 6.2831853f, x = (edge[round(a)] - under_edge - top[round(a)]) / static_cast<float>(Shell::turns);
+        ring = {ring[0] + x, ring[1] + 2.f * x * std::cos(w), ring[2] + 2.f * x * std::sin(w)};
+    }
+    const float far = std::clamp((std::abs(ring[0]) + std::hypot(ring[1], ring[2])) / as_made - 1.f, 0.f, 1.f); // (a centimetre off is as it was made for its own jeans, from there to 2 cm more and more of it)
+    for (int a = 0; a < Shell::turns; ++a) {
+        const float w = (static_cast<float>(a) + 0.5f) / static_cast<float>(Shell::turns) * 6.2831853f;
+        up[round(a)] = far * std::clamp(ring[0] + ring[1] * std::cos(w) + ring[2] * std::sin(w), -0.12f, raise ? 0.12f : 0.f);
+    }
+    std::size_t moved = 0;
+    const auto on = [&](std::vector<V3> belt_at, const std::vector<V3>& worn) {
+        Shell waist(worn, ix, mid, low, high + 0.03f);
+        // (what is at least 3 cm wide there as it is: a loop is less, but the cloth beside a side seam came through the belt)
+        auto broad = waist.r;
+        for (int l = 0; l < waist.levels; ++l) {
+            Ring least{};
+            for (int a = 0; a < Shell::turns; ++a) least[round(a)] = std::min({waist.at(a, l), waist.at(a + 1, l), waist.at(a + 2, l), waist.at(a + 3, l)});
+            for (int a = 0; a < Shell::turns; ++a) broad[static_cast<std::size_t>(l * Shell::turns + a)] = std::max({least[round(a)], least[round(a - 1)], least[round(a - 2)], least[round(a - 3)]});
+        }
+        waist.even_out();
+        std::vector<char> here(belt_at.size(), 0);
+        for (std::size_t i = 0; i < belt_at.size(); ++i) {
+            auto& p = belt_at[i];
+            if (const float y = up[static_cast<std::size_t>(waist.turn(p))]; y != 0.f) p[1] += y, here[i] = 1;
+        }
+        // each direction in or out as a whole: out where it sinks into the trousers, in where moving it left it standing off them
+        const auto fit = [&](bool in) {
+            Ring need{}, wide{}, by{};
+            std::array<char, Shell::turns> known{};
+            for (std::size_t i = 0; i < belt_at.size(); ++i) {
+                const auto& p = belt_at[i];
+                const auto a = static_cast<std::size_t>(waist.turn(p));
+                const int l = static_cast<int>(std::floor((p[1] - low) / Shell::step));
+                if (l < 0 || l > waist.top[a]) continue;
+                const float there = in ? waist.at(static_cast<int>(a), l) : std::max(waist.at(static_cast<int>(a), l), broad[static_cast<std::size_t>(l * Shell::turns) + a]);
+                float x = there + room - std::hypot(p[0], p[2] - mid);
+                if (in && !here[i]) x = std::min(0.f, x + 0.006f); // (as it was made, a few mm off; a woman's waist left it hanging in the air)
+                need[a] = known[a] ? std::max(need[a], x) : x;
+                known[a] = 1;
+            }
+            for (int a = 0; a < Shell::turns; ++a) {
+                if (in) { for (int d = -4; d <= 4; ++d) by[round(a)] += std::clamp(need[round(a + d)], -0.06f, 0.f) / 9.f; continue; }
+                for (int d = -4; d <= 4; ++d) wide[round(a)] = std::max(wide[round(a)], std::min(need[round(a + d)], most));
+            }
+            if (!in) for (int a = 0; a < Shell::turns; ++a) for (int d = -4; d <= 4; ++d) by[round(a)] += wide[round(a + d)] / 9.f;
+            for (auto& p : belt_at) {
+                const float x = by[static_cast<std::size_t>(waist.turn(p))], reach = std::hypot(p[0], p[2] - mid);
+                if (std::abs(x) < 0.0002f || reach < 0.05f) continue;
+                p[0] *= (reach + x) / reach;
+                p[2] = mid + (p[2] - mid) * (reach + x) / reach;
+                ++moved;
+            }
+        };
+        fit(true);
+        fit(false);
+        return belt_at;
+    };
+    const auto fat = shape_offsets(belt, true), thin = shape_offsets(belt, false);
+    const auto base = on(at, pants_at), fat_end = on(offset(at, fat), offset(pants_at, shape_offsets(pants, true))), thin_end = on(offset(at, thin), offset(pants_at, shape_offsets(pants, false)));
+    for (std::size_t i = 0; i < base.size(); ++i) for (std::size_t k = 0; k < 3; ++k) m.vertices[i].position[k] = base[i][k];
+    correct_end(belt, base, fat_end, fat, "fat_fit");
+    correct_end(belt, base, thin_end, thin, "thin_fit");
+    const std::array<const CasPartGeometry*, 1> body{&pants};
+    return moved + transfer_skin_weights(belt, body);
+}
+
+std::size_t press_under(CasPartGeometry& part, std::span<const CasPartGeometry* const> tops, const CasPartGeometry* reference, float room, const CasPartGeometry* leg) {
+    constexpr float most = 0.08f, slope = 0.2f;
+    auto& m = part.model;
+    if (m.vertices.empty()) return 0;
+    const auto [mid, high] = waist_of(part);
+    const float low = high - 0.55f; // (down to the knees: 5 cm pressed in at a long tee's hem take 25 cm to come out again)
+    const auto offset = [](std::vector<V3> p, const std::vector<V3>& by) { for (std::size_t i = 0; i < p.size(); ++i) p[i] = add(p[i], by[i]); return p; };
+    // what is worn over it, at the base shape (0) and at each end of Body Shape (1 fat, 2 thin): each part's outside, the least of them
+    // (a jacket over an undershirt: under the undershirt where it hangs that low, else under the jacket)
+    std::array<std::optional<Shell>, 3> covers;
+    std::array<std::vector<float>, 3> keep; // what the outline never goes inside of, covered or not: `reference`, `leg`
+    for (const auto* top : tops) {
+        if (!top || top->model.indices.empty()) continue;
+        const auto at = positions_of(*top);
+        const auto arm = arm_points(*top);
+        for (std::size_t end = 0; end < 3; ++end) {
+            Shell one(end ? offset(at, shape_offsets(*top, end == 1)) : at, top->model.indices, mid, low, high + 0.04f, &arm);
+            auto& all = covers[end];
+            if (!all) { all = std::move(one); continue; }
+            for (std::size_t i = 0; i < one.r.size(); ++i)
+                if (one.r[i] > 0.f) all->r[i] = all->r[i] > 0.f ? std::min(all->r[i], one.r[i]) : one.r[i];
+        }
+    }
+    if (!covers[0]) return 0;
+    // and where they are hidden, no wider than `reference` (from 8 cm over the hem up, eased in from the hem, where they stay as wide as the
+    // top leaves them: held in there too, baggy jeans flared out under a tee they had filled): what fits under a top standing still came
+    // through its back when he sat down. Nor narrower than it anywhere: a shirt drawn in at its hem crushed them to a tube, inside the legs
+    if (reference && !reference->model.indices.empty()) {
+        const auto at = positions_of(*reference);
+        for (std::size_t end = 0; end < 3; ++end) {
+            const Shell jeans(end ? offset(at, shape_offsets(*reference, end == 1)) : at, reference->model.indices, mid, low, high + 0.04f);
+            auto& cover = *covers[end];
+            keep[end] = jeans.r;
+            for (int a = 0; a < Shell::turns; ++a)
+                for (int l = 0, h = -1; l < cover.levels; ++l) {
+                    if (cover.at(a, l) <= 0.f) continue;
+                    if (h < 0) h = l;
+                    const float r = jeans.at(a, l);
+                    if (r <= 0.f) continue;
+                    if (r + 0.005f < cover.at(a, l)) cover.at(a, l) += (r + 0.005f - cover.at(a, l)) * std::min(1.f, static_cast<float>(l - h) * Shell::step / 0.08f);
+                    cover.at(a, l) = std::max(cover.at(a, l), r + 0.006f);
+                }
+        }
+    }
+    if (leg && !leg->model.indices.empty()) { // (and shorts outside the thigh, thicker than the jeans in places)
+        const auto at = positions_of(*leg);
+        for (std::size_t end = 0; end < 3; ++end) {
+            const Shell skin(end ? offset(at, shape_offsets(*leg, end == 1)) : at, leg->model.indices, mid, low, high + 0.04f);
+            keep[end].resize(skin.r.size(), 0.f);
+            for (std::size_t i = 0; i < skin.r.size(); ++i) {
+                if (skin.r[i] <= 0.f) continue;
+                if (auto& r = covers[end]->r[i]; r > 0.f) r = std::max(r, skin.r[i] + room + 0.004f);
+                keep[end][i] = std::max(keep[end][i], skin.r[i] + 0.003f);
+            }
+        }
+    }
+    // points at one place (texture seams) move as one
+    const auto welded = weld(positions_of(part));
+    const auto together = [&](std::vector<float>& x) {
+        std::vector<float> group(welded.at.size(), 0.f);
+        for (std::size_t i = 0; i < x.size(); ++i) group[welded.group_of[i]] = std::max(group[welded.group_of[i]], x[i]);
+        for (std::size_t i = 0; i < x.size(); ++i) x[i] = group[welded.group_of[i]];
+    };
+    const auto pressed = [&](std::vector<V3> at, const Shell& cover, const std::vector<float>& least, std::size_t& moved) {
+        std::vector<float> in(at.size(), 0.f); // how far each point goes in
+        std::array<int, Shell::turns> hem{}; // the lowest covered height by direction, -1: open there
+        for (int a = 0; a < Shell::turns; ++a) {
+            hem[static_cast<std::size_t>(a)] = -1;
+            for (int l = 0; l < cover.levels; ++l) if (cover.at(a, l) > 0.f) { hem[static_cast<std::size_t>(a)] = l; break; }
+        }
+        for (int round = 0; round < 8; ++round) {
+            std::vector<float> more(at.size(), 0.f);
+            bool any = false;
+            for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+                const std::array<std::uint32_t, 3> ix{m.indices[t], m.indices[t + 1], m.indices[t + 2]};
+                const V3 &a = at[ix[0]], &b = at[ix[1]], &c = at[ix[2]];
+                if (std::max({a[1], b[1], c[1]}) < low || std::min({a[1], b[1], c[1]}) > high + 0.04f) continue;
+                const V3 ab = sub(b, a), ac = sub(c, a), bc = sub(c, b);
+                const int k = std::clamp(static_cast<int>(std::ceil(std::sqrt(std::max({dot(ab, ab), dot(ac, ac), dot(bc, bc)})) / 0.006f)), 1, 24);
+                for (int i = 0; i <= k; ++i)
+                    for (int j = 0; i + j <= k; ++j) {
+                        const std::array<float, 3> w{1.f - static_cast<float>(i + j) / static_cast<float>(k), static_cast<float>(i) / static_cast<float>(k), static_cast<float>(j) / static_cast<float>(k)};
+                        const V3 p = add(mul(a, w[0]), add(mul(b, w[1]), mul(c, w[2])));
+                        const int l = static_cast<int>(std::floor((p[1] - low) / Shell::step));
+                        if (l < 0 || l >= cover.levels) continue;
+                        const float limit = cover.least(cover.turn(p), l);
+                        if (limit <= 0.f) continue;
+                        const float reach = std::hypot(p[0], p[2] - mid) - (w[0] * in[ix[0]] + w[1] * in[ix[1]] + w[2] * in[ix[2]]);
+                        const float need = reach - (limit - room);
+                        if (need < 0.0003f || need > most) continue;
+                        const float share = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+                        for (std::size_t n = 0; n < 3; ++n) more[ix[n]] = std::max(more[ix[n]], need * std::min(1.f, w[n] / share)); // (never past the need: the rounds close the rest)
+                        any = true;
+                    }
+            }
+            if (!any) break;
+            together(more);
+            for (std::size_t i = 0; i < at.size(); ++i) in[i] = std::min(most, in[i] + more[i]);
+        }
+        // Round the hem all points go in alike, and below it the outline widens by `slope` at most (user 2026-12-25: "i dont want the pants to
+        // spike out by the waist"): how far each direction's outline stands out over that at each height, widened and evened out round the
+        // body and up and down (never less than any point needs), goes in as a whole, layers and pockets alike
+        const Shell self(at, m.indices, mid, low, high + 0.04f);
+        std::vector<float> out(self.r.size(), 0.f);
+        for (int a = 0; a < Shell::turns; ++a) {
+            const int h = hem[static_cast<std::size_t>(a)];
+            if (h < 0) continue;
+            const float limit = cover.least(a, h) - room;
+            for (int l = 0; l < std::min(self.levels, h + 12); ++l)
+                if (const float r = self.at(a, l); r > 0.f) out[static_cast<std::size_t>(l * Shell::turns + a)] = std::clamp(r - (limit + slope * Shell::step * static_cast<float>(std::max(0, h - l))), 0.f, most);
+        }
+        const auto spread = [&](bool round_body, int by) { // the most within `by`, then the mean within `by`
+            for (const bool mean : {false, true}) {
+                const auto from = out;
+                for (int l = 0; l < self.levels; ++l)
+                    for (int a = 0; a < Shell::turns; ++a) {
+                        float x = 0.f;
+                        for (int d = -by; d <= by; ++d) {
+                            const int al = round_body ? l : std::clamp(l + d, 0, self.levels - 1), aa = round_body ? (a + d + Shell::turns) % Shell::turns : a;
+                            const float y = from[static_cast<std::size_t>(al * Shell::turns + aa)];
+                            x = mean ? x + y / static_cast<float>(2 * by + 1) : std::max(x, y);
+                        }
+                        out[static_cast<std::size_t>(l * Shell::turns + a)] = x;
+                    }
+            }
+        };
+        spread(true, 6);
+        spread(false, 5);
+        for (std::size_t i = 0; i < at.size(); ++i) {
+            const int l = static_cast<int>(std::floor((at[i][1] - low) / Shell::step));
+            if (l < 0 || l >= self.levels) continue;
+            const auto cell = static_cast<std::size_t>(l * Shell::turns + self.turn(at[i]));
+            const float fade = std::min(1.f, (at[i][1] - low) / 0.08f); // (the Shell ends there: no shelf round the thighs)
+            const float reach = std::hypot(at[i][0], at[i][2] - mid), free = cell < least.size() ? std::max(0.f, reach - least[cell] - 0.001f) : most;
+            if (self.r[cell] > 0.f) in[i] = std::max(in[i], std::min(free, fade * out[cell] * std::min(1.f, reach / self.r[cell]))); // (a leg's inner side less)
+        }
+        together(in);
+        for (std::size_t i = 0; i < at.size(); ++i) {
+            const float x = in[i], reach = std::hypot(at[i][0], at[i][2] - mid);
+            if (x < 0.0002f || reach < x + 0.02f) continue;
+            at[i][0] *= (reach - x) / reach;
+            at[i][2] = mid + (at[i][2] - mid) * (reach - x) / reach;
+            ++moved;
+        }
+        return at;
+    };
+    const auto at = positions_of(part);
+    const auto fat = shape_offsets(part, true), thin = shape_offsets(part, false);
+    std::array<std::size_t, 3> each{}; // (the three shapes at once: 50 ms or more a top one after the other)
+    auto fat_run = std::async(std::launch::async, [&] { return pressed(offset(at, fat), *covers[1], keep[1], each[1]); });
+    auto thin_run = std::async(std::launch::async, [&] { return pressed(offset(at, thin), *covers[2], keep[2], each[2]); });
+    const auto base = pressed(at, *covers[0], keep[0], each[0]);
+    const auto fat_end = fat_run.get(), thin_end = thin_run.get();
+    const std::size_t moved = each[0] + each[1] + each[2];
+    for (std::size_t i = 0; i < base.size(); ++i) for (std::size_t k = 0; k < 3; ++k) m.vertices[i].position[k] = base[i][k];
+    correct_end(part, base, fat_end, fat, "fat_press");
+    correct_end(part, base, thin_end, thin, "thin_press");
+    return moved;
+}
+
+std::size_t lift_hair_off_scalp(CasPartGeometry& hair, const CasPartGeometry& head) {
+    const Scalp scalp(head);
+    std::vector<std::array<V3, 4>> tris; // a, b, c, outward
+    const auto& hi = head.model.indices;
+    for (std::size_t t = 0; t + 2 < hi.size(); t += 3) {
+        const V3 a = scalp.at(hi[t]), b = scalp.at(hi[t + 1]), c = scalp.at(hi[t + 2]);
+        if (std::max({a[1], b[1], c[1]}) < scalp.top - 0.2f) continue;
+        tris.push_back({a, b, c, scalp.outward(a, b, c)});
+    }
+    constexpr float inside = 0.03f, near = 0.005f, least = 0.0025f;
+    std::size_t moved = 0;
+    for (auto& v : hair.model.vertices) {
+        const V3 p{v.position[0], v.position[1], v.position[2]};
+        if (!scalp.above(p, 0.01f)) continue;
+        float best = inside;
+        V3 n{};
+        for (const auto& t : tris) {
+            const auto off = sub(p, closest_on_triangle(p, t[0], t[1], t[2]));
+            if (const float d = std::sqrt(dot(off, off)); d < std::abs(best)) best = dot(off, t[3]) < 0.f ? -d : d, n = t[3];
+        }
+        if (best >= near || dot(n, n) < 0.5f) continue;
+        const float to = least + (near - least) * (best + inside) / (near + inside); // [-30, 5] mm -> [2.5, 5] mm
+        for (std::size_t k = 0; k < 3; ++k) v.position[k] += n[k] * (to - best);
+        ++moved;
+    }
+    return moved;
+}
+
+std::optional<ScalpPatch> hair_scalp_patch(const SkateTexture& diffuse, const SkateTexture* alpha, float shade) {
     const std::uint32_t w = diffuse.width, h = diffuse.height;
     if (!w || !h || diffuse.rgba.size() < std::size_t(w) * h * 4) return std::nullopt;
+    if (alpha && (!alpha->width || !alpha->height || alpha->rgba.size() < std::size_t(alpha->width) * alpha->height * 4)) return std::nullopt;
+    const auto cut_out = [&](std::uint32_t x, std::uint32_t y) {
+        if (!alpha) return diffuse.rgba[(std::size_t(y) * w + x) * 4 + 3];
+        return alpha->rgba[(std::size_t(y * std::uint64_t(alpha->height) / h) * alpha->width + x * std::uint64_t(alpha->width) / w) * 4];
+    };
     // chamfer distance (in texels, 4-connected) from each opaque texel to the nearest see-through one; the map's edge counts as see-through
     std::vector<std::uint32_t> dist(std::size_t(w) * h);
     const auto at = [&](std::uint32_t x, std::uint32_t y) { return std::size_t(y) * w + x; };
     for (std::uint32_t y = 0; y < h; ++y)
         for (std::uint32_t x = 0; x < w; ++x) {
-            if (diffuse.rgba[at(x, y) * 4 + 3] < 200) { dist[at(x, y)] = 0; continue; }
+            if (cut_out(x, y) < 200) { dist[at(x, y)] = 0; continue; }
             const std::uint32_t up = y ? dist[at(x, y - 1)] : 0, left = x ? dist[at(x - 1, y)] : 0;
             dist[at(x, y)] = std::min(up, left) + 1;
         }
@@ -2167,38 +3634,29 @@ std::optional<std::array<float, 2>> skate1_scalp_uv(const SkateTexture& diffuse)
     for (std::size_t i = 0; i < dist.size(); ++i)
         if (dist[i]) { deepest = std::max(deepest, dist[i]); sum += grey(i); ++opaque; }
     if (!opaque) return std::nullopt;
-    const float mean = float(sum / double(opaque));
+    const float wanted = shade * float(sum / double(opaque));
     const std::uint32_t enough = std::max<std::uint32_t>(1, deepest - deepest / 4); // within the deepest quarter
     std::size_t best = 0;
     float best_off = 1e9f;
     for (std::size_t i = 0; i < dist.size(); ++i)
         if (dist[i] >= enough)
-            if (const float off = std::abs(grey(i) - mean); off < best_off) { best_off = off; best = i; }
-    return std::array<float, 2>{(float(best % w) + .5f) / float(w), (float(best / w) + .5f) / float(h)};
+            if (const float off = std::abs(grey(i) - wanted); off < best_off) { best_off = off; best = i; }
+    const float reach = float(dist[best] / 3); // (a square inside the diamond the distance measures, away from its rim for the mips)
+    return ScalpPatch{{(float(best % w) + .5f) / float(w), (float(best / w) + .5f) / float(h)}, {reach / float(w), reach / float(h)}};
 }
 
-std::size_t add_scalp_layer(CasPartGeometry& hair, const CasPartGeometry& head, std::array<float, 2> solid_uv, float lift, float reach) {
+std::size_t add_scalp_layer(CasPartGeometry& hair, const CasPartGeometry& head, const CasPartGeometry& worn, const ScalpPatch& patch, float lift, float reach) {
     const auto& hv = head.model.vertices;
     const auto& hi = head.model.indices;
     auto& m = hair.model;
-    if (hv.empty() || hi.size() < 3 || m.indices.size() < 3) return 0;
-    const auto at = [](const SkateVertex& v) { return V3{v.position[0], v.position[1], v.position[2]}; };
-    // the head's outward: away from the middle of its crown (the points above the ears)
-    V3 centre{0.f, 0.f, 0.f};
-    std::size_t crown = 0;
-    float top = -1e9f;
-    for (const auto& v : hv) top = std::max(top, v.position[1]);
-    for (const auto& v : hv)
-        if (v.position[1] > top - 0.12f) { centre = add(centre, at(v)); ++crown; }
-    if (!crown) return 0;
-    centre = mul(centre, 1.f / static_cast<float>(crown));
-    const float ears = top - 0.11f; // the scalp: above the ears (Skate 1's temples ~1.64 on a 1.74 top)
-    // the hair's triangles and points, for the rays and the nearest point's skin
+    if (hv.empty() || hi.size() < 3 || m.indices.size() < 3 || worn.model.vertices.size() != hv.size()) return 0;
+    const Scalp scalp(worn);
+    // the hair's triangles, for the rays
+    const auto hair_at = [&](std::size_t i) { return V3{m.vertices[i].position[0], m.vertices[i].position[1], m.vertices[i].position[2]}; };
     struct Card { V3 a, b, c; };
     std::vector<Card> cards;
     cards.reserve(m.indices.size() / 3);
-    for (std::size_t i = 0; i + 2 < m.indices.size(); i += 3)
-        cards.push_back({at(m.vertices[m.indices[i]]), at(m.vertices[m.indices[i + 1]]), at(m.vertices[m.indices[i + 2]])});
+    for (std::size_t i = 0; i + 2 < m.indices.size(); i += 3) cards.push_back({hair_at(m.indices[i]), hair_at(m.indices[i + 1]), hair_at(m.indices[i + 2])});
     const auto hits_hair = [&](const V3& from, const V3& dir) { // Moller-Trumbore, both faces, within `reach`
         for (const auto& c : cards) {
             const V3 e1 = sub(c.b, c.a), e2 = sub(c.c, c.a), p = cross(dir, e2);
@@ -2216,51 +3674,80 @@ std::size_t add_scalp_layer(CasPartGeometry& hair, const CasPartGeometry& head, 
         }
         return false;
     };
-    // the scalp triangles under the hair: a ray out of the head from the triangle's middle meets a card within `reach` (Skate 1's cards
-    // stand off the head at the front: a fringe 3-6 cm out), or a hair point lies within 2 cm of it (cards lying on the head)
+    // the scalp's triangles, and those the cut covers
     const std::size_t count = hi.size() / 3;
-    std::vector<char> under(count, 0), scalp(count, 0);
-    for (std::size_t t = 0; t < count; ++t) {
-        const V3 a = at(hv[hi[t * 3]]), b = at(hv[hi[t * 3 + 1]]), c = at(hv[hi[t * 3 + 2]]);
-        const V3 mid = mul(add(add(a, b), c), 1.f / 3.f);
-        if (std::max({a[1], b[1], c[1]}) < top - 0.16f || mid[1] < ears) continue;
-        V3 n = cross(sub(b, a), sub(c, a));
-        const float len = std::sqrt(dot(n, n));
-        if (len < 1e-12f) continue;
-        n = mul(n, 1.f / len);
-        if (dot(n, sub(mid, centre)) < 0.f) n = mul(n, -1.f);
-        scalp[t] = 1;
-        if (hits_hair(add(mid, mul(n, 0.001f)), n)) { under[t] = 1; continue; }
-        for (const auto& v : m.vertices) {
-            const V3 d = sub(at(v), mid);
-            if (dot(d, d) < 0.02f * 0.02f) { under[t] = 1; break; }
-        }
-    }
-    // one pass of tidying over the triangles' edge neighbours: a scalp triangle whose every neighbour is under the hair is too (a gap
-    // between rays), one with none is not (a speck)
-    std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::size_t>> edges;
-    for (std::size_t t = 0; t < count; ++t)
-        if (scalp[t])
-            for (int k = 0; k < 3; ++k) {
-                const auto x = hi[t * 3 + static_cast<std::size_t>(k)], y = hi[t * 3 + static_cast<std::size_t>((k + 1) % 3)];
-                edges[{std::min(x, y), std::max(x, y)}].push_back(t);
+    std::vector<char> under(count, 0), on_scalp(count, 0);
+    // (only the skull, which moves with the HEAD joint alone: the forehead and temples move with the face, and came through the layer)
+    std::vector<char> skull(hv.size(), 1);
+    if (const auto& s = head.model.skin; s && s->joints.size() == hv.size() && s->weights.size() == hv.size())
+        for (std::size_t i = 0; i < hv.size(); ++i) {
+            float own = 0.f;
+            for (std::size_t k = 0; k < 4; ++k) {
+                const auto j = s->joints[i][k];
+                if (j < s->joint_names.size() && s->joint_names[j].size() == 4 && (s->joint_names[j][0] | 32) == 'h' && (s->joint_names[j][1] | 32) == 'e' &&
+                    (s->joint_names[j][2] | 32) == 'a' && (s->joint_names[j][3] | 32) == 'd')
+                    own += s->weights[i][k];
             }
-    auto tidy = under;
-    for (std::size_t t = 0; t < count; ++t) {
-        if (!scalp[t]) continue;
-        int neighbours = 0, covered = 0;
-        for (int k = 0; k < 3; ++k) {
-            const auto x = hi[t * 3 + static_cast<std::size_t>(k)], y = hi[t * 3 + static_cast<std::size_t>((k + 1) % 3)];
-            for (const auto o : edges[{std::min(x, y), std::max(x, y)}])
-                if (o != t) { ++neighbours; covered += under[o]; }
+            skull[i] = own > 0.98f;
         }
-        if (!under[t] && neighbours >= 3 && covered == neighbours) tidy[t] = 1;
-        if (under[t] && neighbours > 0 && covered == 0) tidy[t] = 0;
+    for (std::size_t t = 0; t < count; ++t) {
+        if (!skull[hi[t * 3]] || !skull[hi[t * 3 + 1]] || !skull[hi[t * 3 + 2]]) continue;
+        const V3 a = scalp.at(hi[t * 3]), b = scalp.at(hi[t * 3 + 1]), c = scalp.at(hi[t * 3 + 2]);
+        const V3 mid = mul(add(add(a, b), c), 1.f / 3.f), n = scalp.outward(a, b, c);
+        if (!scalp.above(mid, 0.f) || dot(n, n) < 0.5f) continue;
+        on_scalp[t] = 1;
+        under[t] = hits_hair(add(mid, mul(n, 0.0005f)), n);
+        for (std::size_t i = 0; !under[t] && i < m.vertices.size(); ++i) {
+            const V3 d = sub(hair_at(i), mid);
+            under[t] = dot(d, d) < 0.01f * 0.01f;
+        }
     }
-    if (std::find(tidy.begin(), tidy.end(), char(1)) == tidy.end()) return 0;
+    // holes inside the cut filled (bare triangles that do not reach the scalp's rim), a covered triangle on its own dropped
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::size_t>> edges;
+    const auto edge = [&](std::size_t t, std::size_t k) {
+        const auto x = hi[t * 3 + k], y = hi[t * 3 + (k + 1) % 3];
+        return std::pair{std::min(x, y), std::max(x, y)};
+    };
+    for (std::size_t t = 0; t < count; ++t)
+        if (on_scalp[t])
+            for (std::size_t k = 0; k < 3; ++k) edges[edge(t, k)].push_back(t);
+    std::vector<char> seen = under;
+    for (std::size_t first = 0; first < count; ++first) {
+        if (!on_scalp[first] || seen[first]) continue;
+        std::vector<std::size_t> bare{first};
+        seen[first] = 1;
+        bool rim = false;
+        for (std::size_t i = 0; i < bare.size(); ++i)
+            for (std::size_t k = 0; k < 3; ++k) {
+                const auto& both = edges[edge(bare[i], k)];
+                rim = rim || both.size() < 2;
+                for (const auto o : both)
+                    if (!seen[o]) { seen[o] = 1; bare.push_back(o); }
+            }
+        if (!rim) for (const auto t : bare) under[t] = 1;
+    }
+    // at the front and the sides it ends two rows of triangles behind the scalp's rim: on the hairline its edge showed under the strands
+    std::vector<char> at_rim(hv.size(), 0);
+    for (const auto& [pair, both] : edges)
+        if (both.size() < 2 && scalp.at(pair.first)[2] > scalp.centre[2] - 0.03f) at_rim[pair.first] = at_rim[pair.second] = 1;
+    for (int row = 0; row < 2; ++row) {
+        const auto before = at_rim;
+        for (std::size_t t = 0; t < count; ++t) {
+            if (!on_scalp[t] || (!before[hi[t * 3]] && !before[hi[t * 3 + 1]] && !before[hi[t * 3 + 2]])) continue;
+            under[t] = 0;
+            for (std::size_t k = 0; k < 3; ++k) at_rim[hi[t * 3 + k]] = 1;
+        }
+    }
+    for (std::size_t t = 0; t < count; ++t) {
+        if (!under[t]) continue;
+        bool alone = true;
+        for (std::size_t k = 0; k < 3; ++k)
+            for (const auto o : edges[edge(t, k)]) alone = alone && (o == t || !under[o]);
+        if (alone) under[t] = 0;
+    }
+    if (std::find(under.begin(), under.end(), char(1)) == under.end()) return 0;
     // the head's own body-shape and face targets on the layer, under their names (the hair's target of that name if it has one, else a
-    // new one, zero on the cards): the skater's weights move the layer with the head it wears, so it stays `lift` out of it. Without them
-    // the face sliders / body shape moved the head out through the layer (dark slivers across the forehead).
+    // new one, zero on the cards): the skater's weights move the layer with the head it wears, so it stays `lift` out of it
     std::vector<int> follows(hair.morphs.size(), -1); // per hair target: the head target it takes on the layer
     for (std::size_t k = 0; k < head.morphs.size(); ++k) {
         const auto& t = head.morphs[k];
@@ -2271,34 +3758,44 @@ std::size_t add_scalp_layer(CasPartGeometry& hair, const CasPartGeometry& head, 
             follows.push_back(static_cast<int>(k));
         } else if (f->position.size() == m.vertices.size()) follows[static_cast<std::size_t>(f - hair.morphs.begin())] = static_cast<int>(k);
     }
-    // the layer: the head's points `lift` out along its own (smooth) normals, shared between the layer's triangles, both UV sets on the solid
-    // texel (Skate 3's hair programs read the cut-out through the second, TEXCOORD_1), skinned as the nearest hair point
+    std::optional<std::uint8_t> head_joint;
+    if (m.skin)
+        for (std::size_t j = 0; j < m.skin->joint_names.size() && j < 256 && !head_joint; ++j) {
+            std::string name = m.skin->joint_names[j];
+            for (auto& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            if (name == "HEAD") head_joint = static_cast<std::uint8_t>(j);
+        }
+    // the layer's points: the head's, `lift` out along its smooth normals; both UV sets run back and forth over the patch, down from the
+    // crown and round it (Skate 3's hair programs read the cut-out through the second, TEXCOORD_1)
+    const auto wave = [](float x) { return 4.f * std::abs(x - std::floor(x + .5f)) - 1.f; }; // a triangle wave, -1 .. 1, period 1
     std::unordered_map<std::uint32_t, std::uint32_t> made;
     const std::size_t hair_points = m.vertices.size();
     const auto point = [&](std::uint32_t h) {
         if (const auto f = made.find(h); f != made.end()) return f->second;
         const auto& src = hv[h];
+        const V3 base{src.position[0], src.position[1], src.position[2]}, out = sub(scalp.at(h), scalp.centre);
         V3 n{src.normal[0], src.normal[1], src.normal[2]};
-        if (dot(n, n) < 1e-12f) n = sub(at(src), centre); // no normal: straight out from the crown's middle
-        if (const float l = std::sqrt(dot(n, n)); l > 1e-12f) n = mul(n, 1.f / l);
-        if (dot(n, sub(at(src), centre)) < 0.f) n = mul(n, -1.f);
+        if (dot(n, n) < 1e-12f) n = out; // no normal: straight out from the crown's middle
+        n = mul(n, 1.f / std::max(1e-6f, std::sqrt(dot(n, n))));
+        if (dot(n, out) < 0.f) n = mul(n, -1.f);
         std::size_t nearest = 0;
         float best = 1e30f;
         for (std::size_t i = 0; i < hair_points; ++i) {
-            const V3 d = sub(at(m.vertices[i]), at(src));
+            const V3 d = sub(hair_at(i), scalp.at(h));
             if (const float dd = dot(d, d); dd < best) { best = dd; nearest = i; }
         }
         auto v = m.vertices[nearest];
-        const V3 p = add(at(src), mul(n, lift));
-        for (int c = 0; c < 3; ++c) { v.position[c] = p[c]; v.normal[c] = n[c]; }
-        v.uv[0] = v.lightmap_uv[0] = solid_uv[0];
-        v.uv[1] = v.lightmap_uv[1] = solid_uv[1];
+        const V3 p = add(base, mul(n, lift));
+        for (std::size_t c = 0; c < 3; ++c) { v.position[c] = p[c]; v.normal[c] = n[c]; }
+        const float round = std::atan2(out[0], out[2]) / 6.2831853f, down = std::acos(std::clamp(out[1] / std::max(1e-6f, std::sqrt(dot(out, out))), -1.f, 1.f)) / 3.1415927f;
+        v.uv[0] = v.lightmap_uv[0] = patch.uv[0] + patch.reach[0] * wave(round * 8.f);
+        v.uv[1] = v.lightmap_uv[1] = patch.uv[1] + patch.reach[1] * wave(down * 4.f);
         m.vertices.push_back(v);
         if (m.skin) {
-            m.skin->joints.push_back(m.skin->joints[nearest]);
-            m.skin->weights.push_back(m.skin->weights[nearest]);
+            m.skin->joints.push_back(head_joint ? std::array<std::uint8_t, 4>{*head_joint, *head_joint, *head_joint, *head_joint} : m.skin->joints[nearest]);
+            m.skin->weights.push_back(head_joint ? std::array<float, 4>{1.f, 0.f, 0.f, 0.f} : m.skin->weights[nearest]);
         }
-        if (!hair.coord_index.empty()) hair.coord_index.push_back(hair.coord_index[nearest]);
+        if (!hair.coord_index.empty()) hair.coord_index.push_back(-1); // (no cloth particle)
         if (!hair.authored_normal.empty()) hair.authored_normal.push_back({n[0], n[1], n[2]});
         for (std::size_t k = 0; k < hair.morphs.size(); ++k) {
             auto& morph = hair.morphs[k];
@@ -2312,11 +3809,10 @@ std::size_t add_scalp_layer(CasPartGeometry& hair, const CasPartGeometry& head, 
     };
     std::size_t added = 0;
     for (std::size_t t = 0; t < count; ++t) {
-        if (!tidy[t]) continue;
+        if (!under[t]) continue;
         std::uint32_t corner[3] = {hi[t * 3], hi[t * 3 + 1], hi[t * 3 + 2]};
-        // facing out of the head, whatever the head's winding
-        const V3 a = at(hv[corner[0]]), b = at(hv[corner[1]]), c = at(hv[corner[2]]);
-        if (dot(cross(sub(b, a), sub(c, a)), sub(mul(add(add(a, b), c), 1.f / 3.f), centre)) < 0.f) std::swap(corner[1], corner[2]);
+        const V3 a = scalp.at(corner[0]), b = scalp.at(corner[1]), c = scalp.at(corner[2]);
+        if (dot(cross(sub(b, a), sub(c, a)), scalp.outward(a, b, c)) < 0.f) std::swap(corner[1], corner[2]); // facing out, whatever the head's winding
         for (const auto h : corner) m.indices.push_back(point(h));
         ++added;
     }
@@ -2363,7 +3859,10 @@ void skate1_gloss_to_diffuse_alpha(SkateTexture& diffuse, const SkateTexture& sp
 
 std::optional<SkateTexture> load_foreign_cosmetic_thumbnail(std::string_view key, std::uint32_t width, std::uint32_t height) {
     if (!is_foreign_thumbnail(key) || !width || !height) return std::nullopt;
-    const auto source = key.starts_with("skate2/") ? CosmeticSource::skate2 : key.starts_with("skate1/") ? CosmeticSource::skate1 : CosmeticSource::marquee;
+    // ("marquee2" / "marquee1": Skate 2's / Skate 1's marquee characters' items, foreign_cosmetics.hpp)
+    const bool marquee = key.starts_with("marquee");
+    const auto source = key.starts_with("skate2/") || key.starts_with("marquee2/") ? CosmeticSource::skate2
+                        : key.starts_with("skate1/") || key.starts_with("marquee1/") ? CosmeticSource::skate1 : CosmeticSource::marquee;
     key.remove_prefix(key.find('/') + 1);
     const auto slash = key.find('/');
     if (slash != 16) return std::nullopt; // the material id
@@ -2377,7 +3876,7 @@ std::optional<SkateTexture> load_foreign_cosmetic_thumbnail(std::string_view key
     const auto sources = cas_sources();
     if (!sources) return std::nullopt;
     const ForeignCas* game = nullptr;
-    for (const auto& f : sources->foreign) if (f.source == source) game = &f;
+    for (const auto& f : sources->foreign) if (f.source == source && f.marquee == marquee) game = &f;
     if (!game) return std::nullopt;
     try {
         if (game->thumbnails)
@@ -2392,10 +3891,12 @@ std::optional<SkateTexture> load_foreign_cosmetic_thumbnail(std::string_view key
         // exe"): rendered by the game's cosmetic thumbnail tool, Graphics Overhaul off (tools/render_skate1_icons.py), 128 x 128 PNGs in
         // assets/art/skate1_cas_icons/<model>_<variant>.png, each an RCDATA resource "S1_<model>_<variant>" (tools/deck_viewer/CMakeLists.txt)
         // ==== marquee items ==== a marquee item's likewise (tools/render_skate1_icons.py --set marquee): assets/art/marquee_cas_icons/
-        // <character>__<part>_<variant>.png, resources "MQ_<character>__<part>_<variant>"
-        if (source == CosmeticSource::skate1 || source == CosmeticSource::marquee) {
+        // <character>__<part>_<variant>.png, resources "MQ_<character>__<part>_<variant>" (Skate 2's and Skate 1's in the same folder,
+        // as s2_<...>.png and s1_<...>.png)
+        if (source == CosmeticSource::skate1 || marquee) {
             const auto slash_at = rest.find_last_of("/\\");
-            const auto picture = (source == CosmeticSource::skate1 ? "S1_" : "MQ_") + (slash_at == std::string::npos ? rest : rest.substr(slash_at + 1));
+            const char* kind = !marquee ? "S1_" : source == CosmeticSource::skate2 ? "MQ_s2_" : source == CosmeticSource::skate1 ? "MQ_s1_" : "MQ_";
+            const auto picture = kind + (slash_at == std::string::npos ? rest : rest.substr(slash_at + 1));
             if (auto icon = decode_image_resource(picture)) {
                 if (icon->width == width && icon->height == height) return icon;
                 return fit_square(*icon, width, height, false);
@@ -2405,7 +3906,7 @@ std::optional<SkateTexture> load_foreign_cosmetic_thumbnail(std::string_view key
         const auto m = sources->db->materials.find(material);
         if (m == sources->db->materials.end()) return std::nullopt;
         for (const auto& [channel, id] : m->second.textures)
-            if (channel == "diffuse")
+            if (channel == "diffuse" || channel == "transparency")
                 if (const auto bytes = sources->read(cas_texture_path(id))) {
                     auto texture = decode_cas_texture(*bytes, rest);
                     return fit_square(texture, width, height, true);

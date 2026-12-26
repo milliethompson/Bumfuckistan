@@ -5,6 +5,7 @@
 #include <limits>
 #include <stdexcept>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <type_traits>
@@ -186,6 +187,57 @@ SkaterModel load_skater_model(const std::filesystem::path& path) {
     return out;
 }
 
+// ==== mirrored world ====
+namespace {
+// The joint on the other side of each joint ("LeftArm" / "RightArm", "right_wheelfront" / "left_wheelfront"), itself for one in the middle.
+std::vector<std::uint8_t> other_side(const SkaterModel::Skin& skin) {
+    std::vector<std::string> names = skin.joint_names;
+    for (auto& n : names) for (auto& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const auto find = [&](const std::string& n) { return static_cast<std::size_t>(std::find(names.begin(), names.end(), n) - names.begin()); };
+    std::vector<std::uint8_t> out(names.size());
+    for (std::size_t j = 0; j < names.size(); ++j) {
+        out[j] = static_cast<std::uint8_t>(j);
+        auto name = names[j];
+        const auto left = name.find("left"), right = name.find("right");
+        if (left != std::string::npos) name.replace(left, 4, "right");
+        else if (right != std::string::npos) name.replace(right, 5, "left");
+        else continue;
+        // An added bone without a twin stays, on its parent's other side. A game joint the skin lacks (some hold RightUpLegHlp alone):
+        // the joint its name starts with (LeftUpLeg).
+        if (find(name) == names.size() && !skin.driven.empty() && !skin.driven[j]) continue;
+        while (!name.empty() && find(name) == names.size()) name.pop_back();
+        if (!name.empty()) out[j] = static_cast<std::uint8_t>(find(name));
+    }
+    return out;
+}
+} // namespace
+void mirror_model(SkaterModel& m) {
+    const auto flip = [](std::int8_t& v) { v = static_cast<std::int8_t>(v == -128 ? 127 : -v); };
+    for (auto& v : m.vertices) {
+        v.position[0] = -v.position[0];
+        v.normal[0] = -v.normal[0];
+        if (m.native_frames) v.decal_uv[0] = -v.decal_uv[0]; // normal holds the authored T, decal_uv B.xy (SkaterModel::native_frames)
+        else { flip(v.tangent_frame[0]); flip(v.tangent_frame[3]); }
+    }
+    for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3) std::swap(m.indices[t + 1], m.indices[t + 2]);
+    for (auto& s : m.materials) s.mirrored_frame = s.native_frame && !s.mirrored_frame;
+    for (auto& body : m.rigid_bodies) if (body < 4) body ^= 1u; // the board's wheels: 0 / 1 front, 2 / 3 back
+    for (auto& part : m.cloth) for (auto& n : part.normal) n[0] = -n[0];
+    if (!m.skin) return;
+    auto& skin = *m.skin;
+    const auto other = other_side(skin);
+    for (auto& joints : skin.joints) for (auto& j : joints) if (j < other.size()) j = other[j];
+    if (skin.rest.size() != other.size() || skin.driven.size() != other.size() || skin.joint_parents.size() != other.size()) return;
+    const auto rest = skin.rest; // ==== full characters ==== a skeleton of its own: its bones change sides too
+    const auto driven = skin.driven;
+    const auto parents = skin.joint_parents;
+    for (std::size_t j = 0; j < other.size(); ++j) {
+        skin.rest[other[j]] = {-rest[j][0], rest[j][1], rest[j][2]};
+        skin.driven[other[j]] = driven[j];
+        skin.joint_parents[other[j]] = parents[j] < 0 ? -1 : other[static_cast<std::size_t>(parents[j])];
+    }
+}
+
 std::vector<MaterialMap> load_material_maps(const std::filesystem::path& path) {
     Reader r(path);
     char magic[8]{};
@@ -238,6 +290,7 @@ template <class Maps> static void attach_maps(SkaterModel& model, Maps& maps) { 
         std::array<std::uint32_t,6> native_textures{material.albedo,0,0,0,0,0};
         std::uint32_t pbr_strip=0,pbr_emissive=0; // ==== Custom Cosmetics PBR ==== kinds 11..15
         std::uint32_t tattoo_chart=0,tattoo_colour=0; // ==== tattoos ==== kinds 16 / 17
+        std::uint32_t skin_ink=0,skin_ink_colour=0; // ==== face / hand tattoos ==== kinds 18 / 19
         for (auto& m : maps) {
             if (m.material != material.name) continue;
             if (m.kind < 1 || m.kind > material_map_kind_max) continue;
@@ -253,7 +306,9 @@ template <class Maps> static void attach_maps(SkaterModel& model, Maps& maps) { 
             else if(m.kind==14)material.specular=id;
             else if(m.kind==15)pbr_emissive=id;
             else if(m.kind==16)tattoo_chart=id;
-            else tattoo_colour=id;
+            else if(m.kind==17)tattoo_colour=id;
+            else if(m.kind==18)skin_ink=id;
+            else if(m.kind==19)skin_ink_colour=id;
         }
         if(pbr_strip){ // the PBR strip: word 2 = the emissive map, word 3 = the strip itself (the shader rebases word 2 by them)
             auto& strip=model.textures[pbr_strip-1];
@@ -280,6 +335,7 @@ template <class Maps> static void attach_maps(SkaterModel& model, Maps& maps) { 
             for(unsigned i=0;i<6;++i)put(i,native_textures[i]);
             put(6,material.native_params);
             put(15,tattoo_chart);put(19,tattoo_colour); // ==== tattoos ==== native_bank_tattoo_word / _colour_word (cas_parts.hpp), 0 = none
+            put(26,skin_ink);put(27,skin_ink_colour); // ==== face / hand tattoos ==== native_bank_ink_word / _colour_word, 0 = none (the window, 28 .. 31, is the bank's own)
         }
     }
     if(model.native_frames) return; // original T/B streams must not be overwritten by UV reconstruction

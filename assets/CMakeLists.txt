@@ -7,6 +7,7 @@ add_library(skate3_assets STATIC
   src/apt_script.cpp
   src/crossbar_menu.cpp
   src/bc6h.cpp
+  src/hd_textures.cpp
   src/challenge_map.cpp
   src/mission_entry.cpp
   src/loading_screen.cpp
@@ -44,6 +45,7 @@ add_library(skate3_assets STATIC
   src/cas_sources.cpp
   src/cas_part_geometry.cpp
   src/cas_part_material.cpp
+  src/cas_surface_tattoo.cpp
   src/local_cas_graphics.cpp
   src/custom_cosmetics.cpp
   src/full_character.cpp
@@ -51,6 +53,7 @@ add_library(skate3_assets STATIC
   src/foreign_cosmetics.cpp
   src/face_hair.cpp
   src/griptape.cpp
+  src/item_texture.cpp
   src/local_cas_video.cpp
   src/host_graphics.cpp
   src/hud_layout.cpp
@@ -175,6 +178,15 @@ if(NOT TARGET skate3_replay_take)
   include("${CMAKE_CURRENT_LIST_DIR}/../replay/take/take.cmake")
 endif()
 target_link_libraries(skate3_assets PUBLIC skate3_replay_take)
+# ==== HD textures ==== and the renderer's sealed shaders: the TAS lock's file format (tas/src/seal.cpp: AES-256-GCM through bcrypt),
+# built here too so neither needs the tas folder's targets.
+if(NOT TARGET skate3_shader_lock)
+  add_library(skate3_shader_lock STATIC "${CMAKE_CURRENT_LIST_DIR}/../tas/src/seal.cpp")
+  target_include_directories(skate3_shader_lock PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../tas/include")
+  target_compile_features(skate3_shader_lock PUBLIC cxx_std_20)
+  target_link_libraries(skate3_shader_lock PUBLIC bcrypt)
+endif()
+target_link_libraries(skate3_assets PUBLIC skate3_shader_lock)
 if(WIN32)
   target_link_libraries(skate3_assets PRIVATE windowscodecs ole32 mfplat mfreadwrite mfuuid dwrite gdi32) # (dwrite: ==== Custom Font ==== font_raster.cpp; gdi32: ==== mods list ==== mod_icons.cpp)
 endif()
@@ -288,6 +300,13 @@ if(MSVC)
   target_compile_options(skate3_xenos_textures PRIVATE /W4 /WX /permissive-)
 endif()
 
+# ==== HD textures ==== lists the game's textures and builds an HD texture pack (research/modding/HD_TEXTURES.md).
+add_executable(skate3_hd_textures tools/hd_textures.cpp)
+target_link_libraries(skate3_hd_textures PRIVATE skate3_assets)
+if(MSVC)
+  target_compile_options(skate3_hd_textures PRIVATE /W4 /WX /permissive-)
+endif()
+
 # Converted district package vs the retail world stream (the native district loader's verifier).
 add_executable(skate3_district_check tools/district_check.cpp)
 target_link_libraries(skate3_district_check PRIVATE skate3_assets)
@@ -378,6 +397,13 @@ if(MSVC)
   target_compile_options(skate3_custom_cosmetics_tests PRIVATE /W4 /WX /permissive-)
 endif()
 add_test(NAME custom_cosmetics COMMAND skate3_custom_cosmetics_tests "${_cas_game_data}" "${_cas_dlc_dir}")
+# ==== face / hand tattoos ==== (cas_surface_tattoo.hpp) the painter on synthetic meshes; with the game data also on its own heads and arms
+add_executable(skate3_cas_surface_tattoo_tests tests/cas_surface_tattoo_tests.cpp)
+target_link_libraries(skate3_cas_surface_tattoo_tests PRIVATE skate3_assets)
+if(MSVC)
+  target_compile_options(skate3_cas_surface_tattoo_tests PRIVATE /W4 /WX /permissive-)
+endif()
+add_test(NAME cas_surface_tattoo COMMAND skate3_cas_surface_tattoo_tests "${_cas_game_data}")
 # ==== full characters ==== (full_character.hpp) ids, the pack entry, the build, the retarget and the bundle chunk, on synthetic data
 add_executable(skate3_full_character_tests tests/full_character_tests.cpp)
 target_link_libraries(skate3_full_character_tests PRIVATE skate3_assets)
@@ -413,6 +439,14 @@ if(MSVC)
   target_compile_options(skate3_griptape_tests PRIVATE /W4 /WX /permissive-)
 endif()
 add_test(NAME griptape COMMAND skate3_griptape_tests "${_cas_game_data}")
+
+# ==== item textures ==== a picture as an item's whole texture (item_texture.hpp); the skater's text with the game data
+add_executable(skate3_item_texture_tests tests/item_texture_tests.cpp)
+target_link_libraries(skate3_item_texture_tests PRIVATE skate3_assets)
+if(MSVC)
+  target_compile_options(skate3_item_texture_tests PRIVATE /W4 /WX /permissive-)
+endif()
+add_test(NAME item_texture COMMAND skate3_item_texture_tests "${_cas_game_data}")
 
 # ==== skater photo ==== TU3's Edit Skaters card photo (skater_photo.hpp, research/CAS_SKATER_PHOTO.md): crop / resize / TeamData
 # slot / camera checks always; the skater_photo records from the user's db.big and the backgrounds from fedynamic.big when present.

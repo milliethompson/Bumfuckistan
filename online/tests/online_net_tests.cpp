@@ -1062,6 +1062,12 @@ void remote_looks() {
                                  "tint\tFaceHair_s2_goatee\t0.1,0.1,0.1\t0.1,0.1,0.1\n"
                                  "tint\tFaceBeard\t0.6,0.3,0.1\t0.6,0.3,0.1\n"; // (2026-12-10) the game's beard in its own colour
         check(checked_profile_text(face) == face, "the face hair lines are kept");
+        // ==== face / hand tattoos ==== as stamp lines of slots no part has, their last number the place: v.0.5.1 has this same check, so
+        // these exact lines may not change
+        const std::string ink = "select\tArm\t12\t12\nstamp\tTattooFace\t00000000deadbeef\t0.5\t4\t0.003\t-0.002\t3\n"
+                                "stamp\tTattooHand\t00000000deadbeef\t0\t6\t0\t1.5e-05\t0\n"
+                                "stamp_png\tTattooHand\tffffffffffffffff\t0\t6\t0\t0\t2\tlocal-png:mine.png\tmedia5:1:2\n";
+        check(checked_profile_text(ink) == ink, "the face and hand tattoo lines are kept as they are");
         const Bytes created = encode_skate3_look({Kind::Created, text});
         const auto look = decode_look(created);
         check(look.format == Format::Skate3 && look.skate3.kind == Kind::Created && look.skate3.text == kept, "a created skater's look round trip");
@@ -1093,6 +1099,8 @@ void remote_looks() {
             const std::string grip = "select\tSkateBoard\t1\t2\ntint\tGripColour\t0.2,0.4,0.6\t0.2,0.4,0.6\ntint\tGripGraphic_00000c4c03e38817\t1,2,0\t0,0,0\n";
             const std::string grip_picture = "stamp_png\tGripGraphic\t0\t0\t1\t0\t0\t0\tlocal-png:mine.png\tmedia5:1:2\n";
             check(checked_profile_text(grip + grip_picture, &why) == grip + grip_picture && why.empty(), "a griptape's lines");
+            const std::string item_picture = "stamp_png\tTexture_OuterTorso\t00000c4c03e38817\t0.5000\t2.0000\t-0.2500\t1.0000\t1\tlocal-png:mine.png\tmedia5:1:2\n";
+            check(checked_profile_text(grip + item_picture) == grip + item_picture, "a picture placed on an item (CasSession::profile_text)");
             // ==== custom pictures online ==== a picture line is kept only when every field reads; else it is dropped, not a refusal
             for (const char* moving : {"local-png:clip.mp4", "local-png:Spin 2.GIF", "local-png:a-b_c.jpeg"}) {
                 const std::string line = std::string("stamp_png\tOuterTorso\t00000c4c03e38817\t0\t1\t-1\t-1\t1\t") + moving + "\tmedia5:10:20\n";
@@ -1160,6 +1168,15 @@ void remote_looks() {
         check(marquee_kept == marquee, "the without lines of a skater wearing marquee items (masks 4 and 5) are kept");
         check(profile_text_for(marquee_kept, 4) == "select\tOuterTorso\t5332bbbbbbbbbbbb\t0000000000000002\nmale\t1\n",
               "a receiver without the marquee items draws the sender's parts without them");
+        // ==== undershirt ==== Skate 3's undershirt with a Skate 2 marquee tee's material, and nothing else of Skate 2's
+        const std::string under = "select\tInnerTorso\tae9ed937cdae2b01\t5332cccccccccccc\nmale\t1\nwithout\t1\tInnerTorso\tae9ed937cdae2b01\t0000000000000003\n";
+        check(profile_text_for(under, 1) == "select\tInnerTorso\tae9ed937cdae2b01\t0000000000000003\nmale\t1\n",
+              "a Skate 2 marquee tee worn as the undershirt: the sender's lines without Skate 2");
+        // a marquee cut in its own colour (no tint): the stand-in haircut's comes behind the without lines, for the stand-in only
+        const std::string cut = "select\tHair\t5332dddddddddddd\t0000000000000001\nmale\t1\nwithout\t1\tHair\t1111111111111111\t0000000000000002\ntint\tHair\t0.1,0.1,0.1\t0.2,0.2,0.2\n";
+        check(checked_profile_text(cut) == cut && profile_text_for(cut, 0) == "select\tHair\t5332dddddddddddd\t0000000000000001\nmale\t1\n" &&
+                  profile_text_for(cut, 1) == "select\tHair\t1111111111111111\t0000000000000002\nmale\t1\ntint\tHair\t0.1,0.1,0.1\t0.2,0.2,0.2\n",
+              "a marquee haircut: its stand-in is coloured, the cut itself is not");
     }
     {
         const Bytes blob = skate2_blob(skate2_recipe());
@@ -1496,6 +1513,22 @@ void custom_items() {
         check(throws_decode([&] { (void)items::decode_server_item_message(upload); }), "an item message with a trailing byte is refused");
         check(throws_decode([&] { (void)items::decode_server_item_message(Bytes{0xC4}); }), "an unknown item message is refused");
         check(items::is_item_message(Bytes{0xC0}) && !items::is_item_message(Bytes{25}) && !items::is_item_message(Bytes{}), "item messages by tag");
+    }
+    { // ---- the cache on disk: opens on the PC that sealed it only
+        const Bytes item = items::encode_item(test_item(true));
+        const Key32 secret{1}, hash = sha256(item), other = sha256(secret);
+        const Bytes pc{1, 2, 3}, pc2{1, 2, 4};
+        const Key32 key = items::cache_key(secret, pc);
+        Bytes file = items::seal_cached(key, hash, item);
+        check(file.size() == item.size() + items::CACHE_SEAL_BYTES && items::open_cached(key, hash, file) == item, "a cached item opens again");
+        check(std::search(file.begin(), file.end(), item.begin(), item.begin() + 16) == file.end(), "a cached item is not readable");
+        check(items::seal_cached(key, hash, item) != file, "a cached item is sealed afresh each time");
+        check(!items::open_cached(items::cache_key(secret, pc2), hash, file), "another PC's key does not open it");
+        check(!items::open_cached(items::cache_key(Key32{}, pc), hash, file), "nor a build without the secret");
+        check(!items::open_cached(key, other, file), "nor under another item's name");
+        check(!items::open_cached(key, hash, ByteSpan(file).first(20)) && !items::open_cached(key, hash, item) && !items::open_cached(key, hash, {}), "nor cut short, nor unsealed");
+        file[file.size() / 2] ^= 1;
+        check(!items::open_cached(key, hash, file), "nor changed");
     }
     // the handshake
     {

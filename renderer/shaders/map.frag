@@ -302,13 +302,22 @@ uint s3_host_light_register = 0u; // 0 = the bank's own (authored) direction
 vec3 s3_host_light_dir = vec3(0.0);
 #ifdef SKATE3_NATIVE_CHARACTER
 ivec2 s3_host_sun_colour_registers = ivec2(-1);
+// ==== face / hand tattoos ==== (HOST) the highlight's colour row and what is left of it over a tattoo (main(): the skin's shine on a
+// dark face turned black ink grey). A look choice of the host's: the arm tattoos keep the game's own.
+int s3_host_shine_register = -1;
+float s3_host_shine = 1.0;
 #endif
 vec4 s3_native_constant(uint id,int guest){
     if(s3_host_light_register!=0u&&uint(guest)+1u==s3_host_light_register)return vec4(s3_host_light_dir,0.0);
     vec4 value = s3_native_row(id,guest);
 #ifdef SKATE3_NATIVE_CHARACTER
-    if (any(equal(s3_host_sun_colour_registers, ivec2(guest))))
-        value.rgb *= s3_frame.host_sun_temperature.rgb;
+    // Asked only of the rows either can be (s3_native_lamp_registers' and the one before: a new row there goes in here too). `guest` is a
+    // literal in every program, so the other rows' tests are gone from the shader: a skater's pixel about 10 to 25 % cheaper (RTX 3070).
+    if (guest == 6 || guest == 7 || guest == 10 || guest == 11 || guest == 15 || guest == 16 || guest == 17) {
+        if (any(equal(s3_host_sun_colour_registers, ivec2(guest))))
+            value.rgb *= s3_frame.host_sun_temperature.rgb;
+        if (guest == s3_host_shine_register) value.rgb *= s3_host_shine;
+    }
 #endif
     return value;
 }
@@ -368,6 +377,19 @@ vec4 s3_stamp_texel(vec4 decal){return s3_host_stamp_outside?vec4(0.0):decal;}
 #define s3_decal_grad(image,p,dx,dy) s3_with_tattoos(s3_stamp_texel(textureGrad(image,(p).xy,dx,dy)))
 #define s3_decal_lod(image,p,lod) s3_with_tattoos(s3_stamp_texel(textureLod(image,(p).xy,lod)))
 #include "character_native.glsl"
+// ==== face / hand tattoos ==== (HOST) the part's skin ink chart (assets::cas_ink_chart; bank word 26: what it multiplies the skin by, 27:
+// the player's pictures' colours) at this fragment, `none` where there is no ink. It covers a window of the diffuse's UVs (words 28..31:
+// from, one over its size) with a clear margin; its footprint is the diffuse's, which main() takes outside every branch. (These words are
+// ink in a character's bank only: a world material's bank has others there.) Read again where it is wanted: kept across the program
+// switch it slowed every skater down, ink or none (up to 1.7 times a pixel's time with lamps and sun on, RTX 3070).
+vec4 s3_skin_ink(uint bank,int word,vec4 none){
+    const uint chart=s3_native_texture(bank,word);
+    if(chart==0u)return none;
+    const vec4 window=uintBitsToFloat(uvec4(s3_native_word(bank,28),s3_native_word(bank,29),s3_native_word(bank,30),s3_native_word(bank,31)));
+    const vec2 at=(uv-window.xy)*window.zw;
+    if(any(lessThanEqual(at,vec2(0.0)))||any(greaterThanEqual(at,vec2(1.0))))return none;
+    return textureGrad(sampler2D(textures[nonuniformEXT(chart)],samplers[0]),at,s3_uv_dx.xy*window.zw,s3_uv_dy.xy*window.zw);
+}
 #endif
 #endif
 #ifdef SKATE3_NATIVE_WORLD
@@ -2480,9 +2502,13 @@ void main() {
     const uint host_lightmap = m.y;
 #endif
     host_sun_lit_material = (m2.w & FLAG_HOST_SUN_LIT) != 0u;
+    // ==== glow cards ==== the families drawn ONE / ONE (visual_map.cpp build_blend_triangles: 41 glare, 42 godray, 43 Skate 2's flares and
+    // added signs) and Skate 1's flares, blended by their alpha (46). A card is light, not a surface: nothing that covers, wets, shades
+    // or relights a surface may touch it (added, its black must stay black), and fog only takes its light away.
+    const bool glow_card = m3.x == 41u || m3.x == 42u || m3.x == 43u || m3.x == 46u;
     // A custom map's emissive material is its own light: no live light (its luminance would dim the program at night), no sky tint,
     // no lamp light or lamp-head glow on it below; it stays as bright by night as by day, so it stands out and blooms.
-    const bool host_emissive_material = (m2.w & FLAG_HOST_EMISSIVE) != 0u;
+    const bool host_emissive_material = (m2.w & FLAG_HOST_EMISSIVE) != 0u || glow_card;
     const bool host_dynamic = s3_plain_world ? s3_on(OFF_DYNAMIC) : s3_on(OFF_DYNAMIC) && (s3_frame.host_light.x != 0.0 || host_sun_lit_material) && world_receiver && (m2.w & 128u) == 0u && s3_lit_view &&
                               (host_lightmap != 0u || host_sun_lit_material) && !host_emissive_material;
 #ifdef SKATE3_NATIVE_WORLD
@@ -2596,7 +2622,7 @@ void main() {
     // squared ("linear") space with the decal's own alpha. The rest of this shader is
     // still the basic stand-in, so convert back with sqrt for the gamma-space product below.
     vec3 base = has_decal ? sqrt(mix(albedo.rgb * albedo.rgb, decal.rgb * decal.rgb, decal.a)) : albedo.rgb;
-    const uint look_slot = (m2.w >> 16) & ((m2.w & FLAG_COLORIZE) != 0u ? 255u : 252u); // (bits 16..17 of a world material: its plant)
+    const uint look_slot = (m2.w & (FLAG_DYNAMIC_LIT | FLAG_COLORIZE)) != 0u ? (m2.w >> 16) & 255u : 0u; // (visual_map.hpp look_slot)
     if (look_slot != 0u && (m2.w & FLAG_COLORIZE) != 0u) {
         // RECOVERED from livingworld_stamp_defaultPS ucode 10-21 / vehicle_defaultPS 33-39 (translated disassembly): the
         // squared diffuse; a texel with G^2 under 0.001225 is mask and becomes R^2 i_colorize_red + B^2 i_colorize_blue.
@@ -2778,6 +2804,15 @@ void main() {
         s3_host_tattoos=s3_native_texture(m3.w,15);s3_host_tattoo_colours=s3_native_texture(m3.w,19); // ==== tattoos ==== the others' charts
         s3_host_tattoo_dx=dFdx(native_uv2);s3_host_tattoo_dy=dFdy(native_uv2);
         s3_uv_dx=dFdx(inputs[0]);s3_uv_dy=dFdy(inputs[0]);
+        // ==== face / hand tattoos ==== the ink goes into the diffuse's tint (every program squares its diffuse: the square root)
+        if(s3_native_word(m3.w,26)!=0u){
+            const vec3 ink=s3_skin_ink(m3.w,26,vec4(1.0)).rgb;
+            s3_host_diffuse_tint.rgb*=sqrt(ink);
+#ifdef SKATE3_NATIVE_LAMP_SPECULAR
+            s3_host_shine_register=s3_native_lamp_registers(s3_native_word(m3.w,7)).x;
+            s3_host_shine=1.0-0.6*(1.0-max(ink.r,max(ink.g,ink.b))); // (black ink: about 40 % less)
+#endif
+        }
         { const vec3 dx=dFdx(world_position),dy=dFdy(world_position),u=s3_frame.park_projected[0].xyz,v=s3_frame.park_projected[1].xyz;
           s3_projected_dx=vec2(dot(u,dx),dot(v,dx));s3_projected_dy=vec2(dot(u,dy),dot(v,dy)); }
         // SkaterPresEntity / CACPresEntity::Update 0x827823D8: `skatepark` while RenderMan+0x34786 (the world's IsSkatePark, the
@@ -2795,6 +2830,12 @@ void main() {
                                              :s3_native_character(m3.w,inputs);
         if(s3_host_tattoo_colours!=0u){ // ==== tattoos ==== the player's pictures among the others: their colours, as for the zone's own below
             const vec4 ink=textureGrad(sampler2D(textures[nonuniformEXT(s3_host_tattoo_colours)],samplers[0]),native_uv2,s3_host_tattoo_dx,s3_host_tattoo_dy);
+            const float ink_peak=max(ink.r,max(ink.g,ink.b));
+            const float brightness=clamp(max(result.r,max(result.g,result.b)),0.0,1.0);
+            if(ink_peak>0.0)result.rgb=mix(result.rgb,(ink.rgb/ink_peak)*brightness,ink.a);
+        }
+        if(s3_native_word(m3.w,27)!=0u){ // ==== face / hand tattoos ==== the player's pictures among them, the same way
+            const vec4 ink=s3_skin_ink(m3.w,27,vec4(0.0));
             const float ink_peak=max(ink.r,max(ink.g,ink.b));
             const float brightness=clamp(max(result.r,max(result.g,result.b)),0.0,1.0);
             if(ink_peak>0.0)result.rgb=mix(result.rgb,(ink.rgb/ink_peak)*brightness,ink.a);
@@ -3150,7 +3191,7 @@ void main() {
     // skate.Park item state 1 (`highlight` 0xBD398D6F, environmentpark*_highlightPS): the default program's output plus
     // i_params[1] (`add oC0, r0, c20` after the sqrt), RECOVERED; the w lane (+528.w, never written by 0x82869008) is not added.
     if (park_technique == 1u && !park_highlight_in_program && s3_lit_view) colour += s3_frame.park_highlight.rgb;
-    if (world_receiver && (m2.w&128u)==0u && s3_frame.flags.y != 0u && s3_lit_view) colour *= s3_deck_occlusion(world_position);
+    if (world_receiver && (m2.w&128u)==0u && !glow_card && s3_frame.flags.y != 0u && s3_lit_view) colour *= s3_deck_occlusion(world_position);
     // HOST mod Subsurface Skin (host_skin_response): the sun's share goes in here, before the sky tint below, which dims and colours
     // it with the rest of the skater's own shading; the lamps' share after their light, further down. The sun is the retail day's
     // (0.45, the unit of host_dynamic_light) along the direction the skin program was lit from, shadowed by the static world only
@@ -3164,7 +3205,7 @@ void main() {
     if (host_skin) {
         const vec3 surface = gl_FrontFacing ? n : -n;
         host_skin_normal = m2.y != 0u ? normalize(mix(gl_FrontFacing ? char_n : -char_n, surface, 0.5)) : surface;
-        host_skin_colour = albedo.rgb * albedo.rgb * (exposure * uintBitsToFloat(pc.extra.z) * s3_frame.host_atmos.y);
+        host_skin_colour = albedo.rgb * albedo.rgb * s3_skin_ink(m3.w, 26, vec4(1.0)).rgb * (exposure * uintBitsToFloat(pc.extra.z) * s3_frame.host_atmos.y);
         const vec3 sun = host_source_colour(vec3(1.0, 0.95, 0.86), s3_frame.host_sun_temperature) *
                          (0.45 * host_world_shadow(world_position, surface));
         colour = tone_out(host_tone_in(colour) + host_skin_colour * sun * host_skin_response(host_skin_normal, to_camera, dynamic_sun, 0.0));
@@ -3422,7 +3463,7 @@ void main() {
     // ==== the ocean ==== caustics: the sun the sea throws up onto the undersides, pilings and walls just over it (the overhaul's water)
     if (s3_on(OFF_WATER_PLANES) && s3_on(OFF_CAUSTICS) && (s3_frame.host_water.x & 5u) == 5u && s3_frame.host_ocean.y != 0.0 &&
         s3_frame.host_reflect.w > 0.0 && s3_lit_view && !water_surface &&
-        !sky_pixel && dot(world_normal, world_normal) > 1e-8) {
+        !sky_pixel && !glow_card && dot(world_normal, world_normal) > 1e-8) {
         const float above = world_position.y - (s3_frame.host_ocean.x + s3_frame.host_ocean.w);
         if (above > -0.4 && above < 6.0) {
             vec3 cn = normalize(world_normal);
@@ -3440,19 +3481,19 @@ void main() {
     }
 #endif
     // ==== weather ==== (research/modding/WEATHER.md) the clouds over the sky; on the world (not the skater, the board, the people, the
-    // props, water, glass or glow cards): the wet ground with its reflections (the previous frame's picture: host_weather_ssr) and
-    // snow lying where the sky is open above it; on everything the lightning's light, and the characters take the overcast's share
+    // props, water or glass): the wet ground with its reflections (the previous frame's picture: host_weather_ssr) and snow lying where
+    // the sky is open above it; on everything but the glow cards the lightning's light, and the characters take the overcast's share
     // (their own programs light them by the sun). Before the fog, which veils it all.
     if (s3_on(OFF_WEATHER) && (s3_frame.host_weather.y > 0.0 || s3_frame.host_weather_ground.x > 0.0 || s3_frame.host_weather_ground.y > 0.0 ||
                                s3_frame.host_weather_extra.w > 0.0) &&
-        s3_lit_view) {
+        s3_lit_view && !glow_card) {
         // (Skate 1's and Skate 2's sky domes are drawn by their own formulas, not flagged as the sky: map.vert centres them on the eye)
         const bool foreign_sky = s3_class_has(S3_CLASS_NO_SKY) && (m2.w & FLAG_SKATE2_SKY) != 0u;
         if (sky_pixel || foreign_sky) colour = host_weather_clouds(colour, sky_pixel ? sky_view : world_position - pc.camera_position.xyz);
         else {
             vec3 wn = dot(world_normal, world_normal) > 1e-8 ? normalize(world_normal) : vec3(0.0, 1.0, 0.0);
             if (!gl_FrontFacing) wn = -wn;
-            bool ground = world_receiver && !glass && !host_emissive_material && m3.x != 41u && m3.x != 42u;
+            bool ground = world_receiver && !glass && !host_emissive_material;
 #ifdef SKATE3_NATIVE_WORLD
             ground = ground && !water_surface;
 #endif
@@ -3697,31 +3738,9 @@ void main() {
             }
         }
     }
-    if (s3_on(OFF_ATMOSPHERE) && s3_lit_view) { // HOST mod Atmosphere: light bloom, then fog (the fog veils it)
-        const vec3 view = sky_pixel ? sky_view : world_position - pc.camera_position.xyz;
-        if (s3_frame.host_atmos.z > 0.0 && host_lamps_on > 0.0)
-            colour += host_light_halo(view, host_lamps_on * s3_frame.host_atmos.z, sky_pixel);
-        if (!sky_pixel) {
-            if (s3_frame.host_atmos.x != 0.0 || host_weather_hazy()) {
-                const float fog = host_fog_amount(view);
-                if (fog > 0.0) colour = mix(colour, host_fog_colour(view), fog);
-            }
-        } else if (s3_frame.host_atmos.x != 0.0 || host_weather_hazy()) {
-            // The sky dome: drawn around (camera x, skyAnchor, camera z); near the horizon it takes the same haze, so the fogged world
-            // and the sky meet without a line.
-            const float elevation = view.y / max(length(view), 1e-3);
-            const int mode = int(s3_frame.host_atmos.x);
-            float most = mode <= 0 ? 0.0 : host_fog_most(mode == 1 ? 0.6 : mode == 2 ? 0.75 : 0.88);
-            // ==== weather ==== its haze is thicker, and reaches higher up the sky
-            const float weather_most = host_weather_hazy() ? s3_frame.host_weather_haze.y : 0.0;
-            // the Graphics Overhaul's denser fog (Fog Density over 1) climbs higher too, so tall fogged buildings meet a hazy sky
-            const float denser = s3_frame.host_fog_look.w > 0.0 ? clamp(0.12 * (s3_frame.host_fog_look.x - 1.0), 0.0, 0.3) : 0.0;
-            const float band = 1.0 - smoothstep(-0.02, 0.1 + 0.15 * weather_most + denser, elevation);
-            colour = mix(colour, host_fog_colour(view), (1.0 - (1.0 - most) * (1.0 - weather_most)) * band);
-        }
-    }
     // ==== glow cards ==== glare.default / godray.spotlight (HOST families 41 / 42, blended: renderer/src/visual_map.cpp). REFERENCE: the
-    // glare adds its diffuse texel (alpha test >= 1 / 255), the godray diffuse^2 x |dot(normal, view)|, both unlit, ONE / ONE, no fog.
+    // glare adds its diffuse texel (alpha test >= 1 / 255), the godray diffuse^2 x |dot(normal, view)|, both unlit, ONE / ONE, with no
+    // fog of the game's own (the Graphics Overhaul's fog takes their light away below, as every glow card's).
     // Drawn ONE / ONE (their own pipeline, after the sorted blend list), so the card's black adds nothing. The glare's camera-facing
     // billboard is not ported: the authored quad is drawn where it stands. Light-independent, so as bright by night.
     if (s3_lit_view && (m3.x == 41u || m3.x == 42u)) {
@@ -3738,6 +3757,31 @@ void main() {
         // showed as a grey wedge (user 2026-11-30, "crazy z fighting on some of these bilboards").
         colour = card_light;
         alpha = 0.0;
+    }
+    if (s3_on(OFF_ATMOSPHERE) && s3_lit_view) { // HOST mod Atmosphere: light bloom, then fog (the fog veils it)
+        const vec3 view = sky_pixel ? sky_view : world_position - pc.camera_position.xyz;
+        if (s3_frame.host_atmos.z > 0.0 && host_lamps_on > 0.0 && !glow_card) // (a card is added: the halo is behind it already)
+            colour += host_light_halo(view, host_lamps_on * s3_frame.host_atmos.z, sky_pixel);
+        if (!sky_pixel) {
+            if (s3_frame.host_atmos.x != 0.0 || host_weather_hazy()) {
+                const float fog = host_fog_amount(view);
+                // ==== glow cards ==== the fog's colour is already in what is behind a card: fog only takes its light (46: its cover) away
+                if (m3.x == 46u) alpha *= 1.0 - fog;
+                else if (fog > 0.0) colour = mix(colour, glow_card ? vec3(0.0) : host_fog_colour(view), fog);
+            }
+        } else if (s3_frame.host_atmos.x != 0.0 || host_weather_hazy()) {
+            // The sky dome: drawn around (camera x, skyAnchor, camera z); near the horizon it takes the same haze, so the fogged world
+            // and the sky meet without a line.
+            const float elevation = view.y / max(length(view), 1e-3);
+            const int mode = int(s3_frame.host_atmos.x);
+            float most = mode <= 0 ? 0.0 : host_fog_most(mode == 1 ? 0.6 : mode == 2 ? 0.75 : 0.88);
+            // ==== weather ==== its haze is thicker, and reaches higher up the sky
+            const float weather_most = host_weather_hazy() ? s3_frame.host_weather_haze.y : 0.0;
+            // the Graphics Overhaul's denser fog (Fog Density over 1) climbs higher too, so tall fogged buildings meet a hazy sky
+            const float denser = s3_frame.host_fog_look.w > 0.0 ? clamp(0.12 * (s3_frame.host_fog_look.x - 1.0), 0.0, 0.3) : 0.0;
+            const float band = 1.0 - smoothstep(-0.02, 0.1 + 0.15 * weather_most + denser, elevation);
+            colour = mix(colour, host_fog_colour(view), (1.0 - (1.0 - most) * (1.0 - weather_most)) * band);
+        }
     }
 #ifdef SKATE3_NATIVE_WORLD
     // ==== skate 2 programs ==== glare.xml: ALPHATESTENABLE with ALPHAREF 1 (of 255) under its ONE / ONE blend (a row of Skate 2's

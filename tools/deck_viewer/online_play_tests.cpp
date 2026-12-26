@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -56,6 +57,62 @@ float worst_difference(const std::vector<op::Mat4>& a, const std::vector<op::Mat
     return worst;
 }
 
+// ==== custom items ==== What another player's item leaves on disk: one sealed file, which this PC's key alone opens.
+void item_cache() {
+    namespace items = online::items;
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "skate3_item_cache_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    items::Item item;
+    item.pack = "their_pack";
+    item.key = "tee";
+    item.name = "Tee";
+    item.model = 0x9ca4448c26d404ceull;
+    items::Item::Texture t;
+    t.width = t.height = 4;
+    t.data.assign(items::texture_bytes(t.format, 4, 4), 0);
+    item.textures.push_back(t);
+    const auto bytes = items::encode_item(item);
+    const items::ItemRef ref{0xCE5C000000000001ull, online::sha256(bytes), static_cast<std::uint32_t>(bytes.size())};
+    const auto key = items::cache_key({}, online::Bytes{1}), other_key = items::cache_key({}, online::Bytes{2}); // two PCs
+    const auto file = dir / (online_items::hash_text(ref.hash) + ".s3cx");
+    const auto wear = [&](online_items::Exchange& game, std::optional<online::Key32> with) { // how many requests it makes
+        game.set_cache(dir, with);
+        game.manifest(7, {ref});
+        return game.take_requests().size();
+    };
+    const auto receive = [&](online_items::Exchange& game) {
+        items::ServerItemMessage m;
+        m.kind = items::ServerItemMessage::Kind::Chunk;
+        m.hash = ref.hash;
+        m.total = ref.size;
+        m.data = bytes;
+        game.chunk(m);
+        return game.take_ready().size();
+    };
+    const auto entries = [&] { return std::distance(fs::directory_iterator(dir, ec), fs::directory_iterator()); };
+    { online_items::Exchange game; check(wear(game, key) == 1 && receive(game) == 1 && entries() == 1 && fs::exists(file), "a received item leaves one sealed file"); }
+    { online_items::Exchange game; check(wear(game, key) == 0 && game.take_ready().size() == 1, "which the next session opens"); }
+    { online_items::Exchange game; check(wear(game, other_key) == 1 && !fs::exists(file), "another PC asks the server and drops it"); }
+    { online_items::Exchange game; check(wear(game, std::nullopt) == 1 && receive(game) == 1 && entries() == 0, "without a machine ID nothing is kept"); }
+
+    const auto pack = online_items::memory_item_pack(item, dir / online_items::hash_text(ref.hash));
+    check(entries() == 0 && pack.items.size() == 1 && assets::decode_image_file(pack.items[0].image).has_value(), "its picture is read from memory, not from disk");
+
+    // an older build's cache: its containers and folders go, everything else stays
+    const auto old = online_items::hash_text(online::sha256(ref.hash));
+    fs::create_directories(dir / old, ec);
+    online_items::write_file(dir / old / "image.png", bytes);
+    online_items::write_file(dir / (old + ".s3ci"), bytes);
+    online_items::write_file(file, bytes);
+    online_items::write_file(dir / "notes.s3ci", bytes);
+    fs::create_directories(dir / "mine", ec);
+    check(online_items::clear_open_cache(dir) == 2 && entries() == 3 && fs::exists(file) && fs::exists(dir / "notes.s3ci") && fs::exists(dir / "mine"), "the old readable cache is cleared, nothing else");
+    check(online_items::clear_open_cache(dir) == 0 && online_items::clear_open_cache(dir / "none") == 0, "and the next start finds nothing");
+    fs::remove_all(dir, ec);
+}
+
 // ==== online motion ==== The playout on this game's frame clock (Session::frame_time): a rider at the online speed (61.5
 // ticks a second, runs of three) watched at 144 frames a second with uneven frame times. Once the arrivals have settled,
 // every frame's step of the moment shown is the frame's own length at the sender's pace (within the gentle closing on the
@@ -93,6 +150,20 @@ void playout_tests() {
     check(worst < 0.03, "each frame's step is the frame's length at the sender's pace (worst " + std::to_string(worst * 100.0) + "% off)");
 }
 
+// The player's pictures a look sends: a moving one as a still only while nothing but the face and the hands wears it.
+void picture_tests() {
+    const auto line = [](const std::string& slot, const std::string& file) { return "stamp_png\t" + slot + "\t0\t0\t1\t0\t0\t0\tlocal-png:" + file + "\tr1\n"; };
+    const auto worn = [](const std::string& text) { return online_items::worn_pictures(text); };
+    const auto face = worn(line("TattooFace", "a.gif") + line("TattooHand", "a.gif"));
+    check(face.size() == 1 && face[0].still, "a GIF on the face and a hand goes once, as a still");
+    for (const auto& text : {line("TattooFace", "a.gif") + line("OuterTorso", "a.gif"), line("OuterTorso", "a.gif") + line("TattooFace", "a.gif")}) {
+        const auto both = worn(text);
+        check(both.size() == 1 && !both[0].still && both[0].key == face[0].key, "on a shirt too it goes moving, under the same key");
+    }
+    const auto two = worn(line("TattooFace", "a.gif") + line("GripGraphic", "b.gif") + line("TattooHand", "c.png"));
+    check(two.size() == 3 && two[0].still && !two[1].still && !two[2].still, "each picture for itself; a PNG is a still anyway");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -102,6 +173,8 @@ int main(int argc, char** argv) {
     }
     try {
         playout_tests();
+        item_cache();
+        picture_tests();
         auto bank = std::make_shared<anim::abin::Bank>(anim::abin::Bank::load(argv[1]));
         bank->validate_positional_parts();
         const auto pres = anim::AnimationFrames::from_banks(anim::AnimationBanks{{bank}, {"SkaterPresentationDB"}});

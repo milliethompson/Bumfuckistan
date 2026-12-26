@@ -300,6 +300,8 @@ struct FrameParams {
     // cut. has_motion_previous false: the previous drawn frame's view_projection (HOST fallback for hosts without a camera sim).
     bool has_motion_previous = false;
     Mat4 motion_previous_view_projection{};
+    // ==== mirrored world ==== (HOST) the finished 3D picture is flipped left to right, before the lens, the replay looks and `ui`.
+    bool mirrored = false;
     ScreenBlur screen_blur; // applied after the scene, before `ui`
     // TU3's fisheye final pass (postfx_basictex_fisheyePS, fisheye.frag): PostFX sub_827EE180 picks it while PostFX+3420 has 0x20 /
     // 0x1000 (an NIS / ICE camera; research/PARTY_PLAY.md section 13). Drawn after the scene, before screen_blur and `ui`; needs
@@ -476,6 +478,10 @@ public:
     void stream_map_texture(std::uint32_t id, std::shared_ptr<const assets::GpuTexture> texture);
     // Uploads every queued stream texture now (one blocking submit): before the first frame, after a teleport.
     void flush_streamed_textures();
+    // ==== tattoos ==== What is queued now is shown from one and the same frame on, without a wait: the next frame takes up to 16 MB of it
+    // instead of its budget (once). For stream_together_bytes at most, all the queue holds; more than that: flush_streamed_textures.
+    void stream_together();
+    static constexpr std::size_t stream_together_bytes = std::size_t{15} << 20;
     // ==== shader notice ==== -1 while the map draws with its own shaders; else 0..1: a simpler picture is up (the start-up set of a
     // first boot, or the nearest set kept) while a shader set compiles in the background, and how far along that is (an estimate
     // by the last compile's time). The host shows it ("Compiling shaders" and a bar: PauseMenuHost).

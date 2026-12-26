@@ -40,9 +40,11 @@ struct StudioLinks {
     // Save Project: the host adds the ride's demo clip ("clip.s3demo": the demo in the editor, else this run's history over the
     // recording's ticks) and the map, and writes the bundle. "" = saved, else why not.
     std::function<std::string(const std::filesystem::path& file, Bundle bundle)> save_project;
-    // Open Project: the host puts a project's clip (written to `demo`) into the editor (its recorded frames; the same map only). "" = it
-    // will (the recording changes, then the project's edit is applied), else why not.
+    // Open Project: the host puts a project's clip (written to `demo`) into the editor (its recorded frames). "" = it will (the recording
+    // changes, then the project's edit is applied), "?question" = another map's (Yes: travel), else why not.
     std::function<std::string(const std::filesystem::path& demo)> open_demo;
+    // That question answered Yes: the host goes to the project's map and opens it there. "" = on the way, else why not.
+    std::function<std::string(const std::filesystem::path& file)> travel;
     // Render Video through the demo renderer (a headless copy re-runs the clip, with sound): the edit as JSON and the FX pack folders a
     // project brought along. "" = the render settings are open, else why not.
     std::function<std::string(const std::string& edit_json, const std::vector<std::filesystem::path>& fx_roots)> render_video;
@@ -53,10 +55,14 @@ struct StudioLinks {
     std::function<void(const std::string& take_text)> open_take;
     std::vector<std::filesystem::path> fx_roots;               // folders of FX packs (installed mods, the player's own)
     std::function<std::string()> host_message;                 // a line the game has for the player ("" = none)
+    std::function<bool()> sound_pending;                       // a loaded ride's sound is still being made (an export would be silent)
     std::filesystem::path videos_dir;                          // where Export Video writes its .mp4 files
     // The Graphics tab: the game's own Graphics Overhaul settings (an edit's "On" starts from them) and the mod's skies folder
     // (local/mod-data/graphics-overhaul/skies: .hdr / .exr panoramas).
     std::function<OverhaulSettings()> game_overhaul;
+    // The mod's presets by name (the shipped ones and the player's own), and one of them laid over the settings given: "" = done, else why not.
+    std::function<std::vector<std::string>()> overhaul_presets;
+    std::function<std::string(const std::string& name, OverhaulSettings&)> overhaul_preset;
     std::filesystem::path skies_dir;
 };
 
@@ -66,11 +72,15 @@ struct ExportSettings {
     int quality = 0; // 1..100 (0: the writer's default)
     std::filesystem::path file;
 };
+// Where the next Quick Export goes (both editors): replay-<date>.mp4 in `videos_dir` ("videos" when empty; made here), never over
+// a video that is there already.
+std::filesystem::path export_file(const std::filesystem::path& videos_dir);
 
 class StudioScreen final : public assets::FeScreen {
 public:
     StudioScreen();
     StudioLinks links;
+    bool mirrored = false; // ==== mirrored world ==== the picture is turned over: the camera moves the way it is seen to
     const assets::AptFontBinding* font = nullptr; // the front end's "Futura Std Medium"
 
     // FeScreen: the editor is one screen alone (no crossbar); it reads its own input in frame().
@@ -105,7 +115,7 @@ public:
     // ---- saved replays (user, 2026-11-30: "save replay files"): one .s3replay in links.edits_dir holds the ride, this edit and the
     // normal editor's take. The normal editor's Save Replay / Load Replay use these too (the editor need not be open).
     std::string write_project(std::filesystem::path* written = nullptr); // "" = saved (`written`: the file)
-    std::string open_project_file(const std::filesystem::path&);        // "" = it opens (its ride loads, then its edit), else why not
+    std::string open_project_file(const std::filesystem::path&);        // "" = it opens (its ride loads, then its edit), else open_demo's answer / why not
     // ---- Export Video (the host writes the frames: replay/editor editor_host.hpp)
     std::optional<ExportSettings> take_export_start();     // the player asked for an export this frame
     bool exporting() const { return exporting_; }
@@ -140,6 +150,7 @@ private:
     void open_load_list();
     void load_edit(const std::filesystem::path&);
     void open_project(const std::filesystem::path&);
+    void travel();
     void render_video();
     void reload_packs();
     void set_mode(CamMode);
@@ -216,15 +227,20 @@ private:
     bool avoid_walls_ = true;
     int tab_ = 0;                           // inspector: 0 Camera, 1 Look, 2 FX, 3 Cameras, 4 Graphics
     std::array<float, 5> scroll_{};
+    std::vector<std::string> presets_;         // the Graphics tab's presets, looked at with the skies
+    std::string preset_name_;                  // the one picked last, and what it gave (changed since: "Custom")
+    OverhaulSettings preset_look_;
     std::vector<std::filesystem::path> skies_; // the Graphics tab's skies (links.skies_dir), looked at every few seconds
     double skies_scanned_ = -100.0;
     bool ui_hidden_ = false;
     float panel_opacity_ = 1.f;             // the panels fade while the camera is flown (the whole frame shows)
     int path_mode_ = 0;                     // the camera path in the picture: 0 while flying your own camera, 1 always, 2 never (P)
-    enum class Popup { none, exit, load, help, context, export_settings, exporting };
+    enum class Popup { none, exit, load, travel, help, context, export_settings, exporting };
     Popup popup_ = Popup::none;
     bool in_popup_ = false;                 // drawing the popup itself (its widgets take input)
     std::vector<std::filesystem::path> load_list_;
+    std::filesystem::path travel_file_;     // Popup::travel: the project of another map, and the question
+    std::string travel_question_;
     std::uint32_t context_key_ = 0;         // the key / clip the context menu is for
     std::array<float, 2> context_at_{};
     double context_opened_at_ = -1.0;
@@ -233,6 +249,7 @@ private:
     ExportSettings export_settings_;
     std::optional<ExportSettings> export_start_;
     bool exporting_ = false, export_complete_ = false, export_cancel_ = false;
+    bool export_silent_ok_ = false; // told that the sound is still being made: the next press exports without it
     double export_t_ = 0.0;
     std::uint64_t export_frames_ = 0;
     void begin_export();

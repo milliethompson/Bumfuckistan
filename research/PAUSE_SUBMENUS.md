@@ -282,7 +282,7 @@ the 49-entry table at 0x83027558 (row action jump table 0x8261BD24). Each row on
 | SoloFreeskate, SoloFreeskateOptions, ResumeCareer (SinglePlayer) | yes | Free Play: excluded by the task (already implemented) |
 | PartyPlay (SinglePlayer, Career) | yes | done: the four setup pages; A takes you to the challenge's spot |
 | RestartChallenge, ExitPartyPlay (#Party Play mode) | yes | only exist inside party rounds (GM_PartyPlay challenges): challenge runtime |
-| SkateFeed (SinglePlayer) | no | 0x8261C644 gates on the online check 0x825DF898 (popup 82) and opens the `skatefeed` web content |
+| SkateFeed (SinglePlayer) | yes, HOST | 0x8261C644 gates on the online check 0x825DF898 (popup 82) and opens the `skatefeed` web content; the port shows the newest release's notes on the `main/webkit` frame (docs/rendering/PAUSE_MENU.md, 2026-12-24) |
 | OnlineChallengeMap, OnlineTeam (kind 5), SkateProfileOnline, Contacts (kind 1), XBLPartyInvite (kind 6), Leaderboards (Multiplayer) | no | online |
 | ReplayEditor (Create) | yes | done |
 | SkateReel (Create, kind 3) | My Replays / My Photos yes, Community no | done: My Replays lists the demos and saved replays (2026-12-19, replay/studio reel.hpp; docs/DEMOS.md "skate.Reel"); My Photos empty (no photos saved) |
@@ -324,8 +324,8 @@ research/CAS_SKATER_PHOTO.md. (The earlier HOST stand-in, a gameplay frame captu
   FELocationManager::GetLocationName(locationKey), [13] the date field (the local branch stores 0), [16] true, [17] 0.0, [20]
   false. The movie's UpdateItemInfo fills Uploaded / Rating / Views / Team / Tags / Location / Creator only when [16] is false
   (browser.apt 0x52C1: `if (!data[16])`), so retail's panel stays "-" for a local replay. No per-item title. A (OnMediaThumbSelected 0x825B8268 -> 0x82626A70 ->
-  FrontEndState_SkateReelMyFootage::LoadReplay 0x82627128: SaveLoadManager request 8) loads it with no question; Y
-  (OnMediaThumbDelete 0x825B8350 -> 0x82626C18 -> RequestDelete(2) 0x825239F0 -> DeleteConfirmation 0x82523BC0): title
+  FrontEndState_SkateReelMyFootage::LoadReplay 0x82627128: SaveLoadManager request 8) loads it with no question; X
+  (the movie's Delete, OnMediaThumbDelete 0x825B8350 -> 0x82626C18 -> RequestDelete(2) 0x825239F0 -> DeleteConfirmation 0x82523BC0): title
   ID_COMMON_WARNING_TITLE, ID_MEMCARD_PROMPT_DELETE_REPLAY, [ID_COMMON_NO, ID_COMMON_YES], default NO; no "finished" popup on this
   path. ShowUploadButton is false for replays. HOST: the items are the demos and the saved replays (no screenshots: a card with
   the name, map, length and a red dot for a demo), [16] false so the panel shows [9] the map, [13] the file's date and [10]

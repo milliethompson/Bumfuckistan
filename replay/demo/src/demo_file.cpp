@@ -128,9 +128,9 @@ std::vector<Row> decode_rows(std::span<const std::uint8_t> raw) {
     return rows;
 }
 
-std::vector<std::uint8_t> pack(std::span<const std::uint8_t> raw) {
+std::vector<std::uint8_t> pack(std::span<const std::uint8_t> raw, bool fast) {
     COMPRESSOR_HANDLE h{};
-    if (!CreateCompressor(COMPRESS_ALGORITHM_LZMS, nullptr, &h)) throw std::runtime_error("demo file: no LZMS compressor (error " + std::to_string(GetLastError()) + ")");
+    if (!CreateCompressor(fast ? COMPRESS_ALGORITHM_XPRESS_HUFF : COMPRESS_ALGORITHM_LZMS, nullptr, &h)) throw std::runtime_error("demo file: no LZMS compressor (error " + std::to_string(GetLastError()) + ")");
     SIZE_T need = 0;
     Compress(h, raw.data(), raw.size(), nullptr, 0, &need);
     std::vector<std::uint8_t> out(need ? need : raw.size() + 1024);
@@ -143,11 +143,11 @@ std::vector<std::uint8_t> pack(std::span<const std::uint8_t> raw) {
     return out;
 }
 
-std::vector<std::uint8_t> unpack(std::span<const std::uint8_t> packed, std::size_t raw_size) {
+std::vector<std::uint8_t> unpack(std::span<const std::uint8_t> packed, std::size_t raw_size, bool fast) {
     std::vector<std::uint8_t> out(raw_size);
     if (!raw_size) return out;
     DECOMPRESSOR_HANDLE h{};
-    if (!CreateDecompressor(COMPRESS_ALGORITHM_LZMS, nullptr, &h)) throw std::runtime_error("demo file: no LZMS decompressor");
+    if (!CreateDecompressor(fast ? COMPRESS_ALGORITHM_XPRESS_HUFF : COMPRESS_ALGORITHM_LZMS, nullptr, &h)) throw std::runtime_error("demo file: no LZMS decompressor");
     SIZE_T got = 0;
     const BOOL ok = Decompress(h, packed.data(), packed.size(), out.data(), out.size(), &got);
     CloseDecompressor(h);
@@ -156,7 +156,7 @@ std::vector<std::uint8_t> unpack(std::span<const std::uint8_t> packed, std::size
 }
 
 bool save(const std::filesystem::path& path, const Header& header, std::span<const Row> rows, std::span<const Teleport> teleports,
-          std::span<const Note> notes, std::span<const std::uint8_t> track, std::string* error, bool seal) {
+          std::span<const Note> notes, std::span<const std::uint8_t> track, std::string* error, bool seal, std::span<const std::uint8_t> sound) {
     try {
         const auto raw = encode_rows(rows, header.clip, header.checks_every);
         const auto packed = pack(raw);
@@ -180,6 +180,7 @@ bool save(const std::filesystem::path& path, const Header& header, std::span<con
                 out.write(reinterpret_cast<const char*>(track_packed.data()), static_cast<std::streamsize>(track_packed.size()));
                 out << '\n';
             }
+            if (!sound.empty()) out << "sound " << one_line(sound) << '\n';
             out << "end " << rows.size() << '\n';
             auto bytes = std::move(out).str();
             if (seal && can_seal()) bytes += "seal " + seal_of(bytes) + '\n';

@@ -44,7 +44,8 @@ int main() {
         require(lf(read_bytes(fresh)).find("\nonline =") == std::string::npos, "default text has no online switch");
         require(config.online_speed && *config.online_speed, "default file has online_speed = on");
         require(config.online_physics && *config.online_physics, "default file has online_physics = on"); // ==== online physics ====
-        require(lf(read_bytes(fresh)).find("living_world") == std::string::npos, "default text has no living_world (removed 2026-12-11)");
+        require(lf(read_bytes(fresh)).find("living_world") != std::string::npos, "default text has living_world (re-added 2026-12-22)");
+        require(config.living_world && !*config.living_world, "default file has living_world = off");
         require(config.shader_notice && *config.shader_notice, "default file has shader_notice = on"); // ==== shader notice ====
         // ==== no board magnetism ==== off in the default file; on reads
         require(config.no_board_magnetism && !*config.no_board_magnetism, "default file has no_board_magnetism = off");
@@ -335,16 +336,17 @@ int main() {
             in.close();
             require(!pc::remove_retired_keys(old_file), "a file without them is left alone");
             require(!pc::remove_retired_keys(fresh), "the default file has none of them");
-            // the living world's keys (removed 2026-12-11) before the first heading, with their comments; the same names under a
-            // heading are not this game's settings and stay
+            // the Skate 1 & 2 living-world keys (retired 2026-12-11) before the first heading, with their comments; living_world itself
+            // was re-added 2026-12-22 and stays; the same names under a heading are not this game's settings and stay
             const auto peds_file = dir / "retired_peds.ini";
             write_bytes(peds_file, "max_fps = 60\r\n# Living world: people.\r\nliving_world = on\r\n# Skate 1 & 2 pedestrians / traffic (on / off): the\r\n"
                                    "# people.\r\nclassic_pedestrians = on\r\nclassic_traffic = off\r\nvsync = on\r\n[dev]\r\nclassic_traffic = on\r\n");
             require(pc::remove_retired_keys(peds_file), "the retired top keys are removed");
-            require(read_bytes(peds_file) == "max_fps = 60\r\nvsync = on\r\n[dev]\r\nclassic_traffic = on\r\n",
-                    "living_world / classic_pedestrians / classic_traffic and their comments go, the rest stays");
+            require(read_bytes(peds_file) == "max_fps = 60\r\n# Living world: people.\r\nliving_world = on\r\nvsync = on\r\n[dev]\r\nclassic_traffic = on\r\n",
+                    "classic_pedestrians / classic_traffic and their comments go, living_world and the rest stay");
             const auto peds_after = pc::load(peds_file);
             require(peds_after.max_fps && *peds_after.max_fps == 60.f && peds_after.vsync && *peds_after.vsync, "the file still reads");
+            require(peds_after.living_world && *peds_after.living_world, "living_world = on still reads");
         }
         const auto mods = dir / "mods.ini";
         write_bytes(mods, "max_fps = 120\n[mods]\nhud_colours = off  # no recolour\n[dev]\ndebug_camera = on\n");

@@ -98,6 +98,7 @@ void append_skater(VisualMapData& out, const assets::SkaterModel& skater, std::u
         else if (source.name == "Retail_SkateTruck") material.flags |= visual_material_flags::board_truck;
         else if (source.name == "Retail_SkateWheel") material.flags |= visual_material_flags::board_wheel;
         if (source.native_frame) material.flags |= visual_material_flags::native_frame;
+        if (source.mirrored_frame) material.flags |= visual_material_flags::mirrored_frame;
         if (source.blend_depth_write) material.flags |= visual_material_flags::blend_depth_write;
         if (source.host_pbr) material.flags |= visual_material_flags::host_pbr;
         if (source.hair_passes) {
@@ -374,6 +375,10 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
         // ==== skate 2 programs ==== the incandescent variants' render states (viewer/src/retail_world.cpp apply_skate2_programs set
         // alpha_mode / alpha_cutoff): ONE / ONE with the glow cards, and the decals' depth pull
         if (m.skate2_additive) v.family = host_family_additive;
+        // ==== glow cards ==== Skate 1's flares and light cones: light too, blended by their alpha
+        if (const auto* effect = m.retail->parameter("__skate1_effect"); v.alpha_mode == 2u && effect && !effect->values.empty() &&
+                                                                         (effect->values.front() == "glare" || effect->values.front() == "lightcone"))
+            v.family = host_family_light_card;
         // ==== per-game programs ==== whose programs this map needs (a Skate 1 material carries the reader's __skate1_effect)
         if (m.skate2_program) (m.retail->parameter("__skate1_effect") ? out.skate1_programs : out.skate2_programs) = true;
         if (m.retail->parameter("__skate1_sky")) out.skate1_programs = true;
@@ -892,7 +897,7 @@ bool plain_world_material(const VisualMaterial& v, std::span<const std::uint32_t
                                       f::decal2_uv | f::tree_animate | f::plant_mask | 256u; // (256: a tree's inputs, build_visual_map)
     if (row.size() < 96 || v.alpha_mode > 1u || !v.lightmap || !(v.flags & f::native_world) || (v.flags & ~allowed) || !v.reserved[1]) return false;
     // the families map.frag treats on their own: glass, water, the sea's fake reflections, the sky and its cards, the HOST ones
-    if (v.family == 13u || v.family == 16u || v.family == 30u || v.family == 32u || (v.family >= 40u && v.family <= 45u)) return false;
+    if (v.family == 13u || v.family == 16u || v.family == 30u || v.family == 32u || (v.family >= 40u && v.family <= 46u)) return false;
     // bank words: 24 the program, 25 the vertex layout (2 .. 4 skate.Park pieces, 6 .. 8, 16 and 17 water, signs, see-through), 26 = 1 a
     // DMO, 33 the lightmap's texture
     const std::uint32_t layout = row[25];
@@ -1011,10 +1016,11 @@ void attach_actor_instances(VisualModelUpdate& update, const assets::SkaterModel
 
 // ==== live looks ==== The model's part as build_visual_map appends it to a map with `base`'s counts, its lists placed at
 // base.indices instead of inside the map's lists (visual_map.hpp).
-VisualModelUpdate build_visual_model(const VisualModelBase& base, const assets::SkaterModel& skater) {
+VisualModelUpdate build_visual_model(const VisualModelBase& base, const assets::SkaterModel& skater, std::span<const std::uint32_t> look_flags) {
     VisualMapData part; // no map: the lists hold the model's triangles only, every position counts from the lists' start
     part.materials.resize(std::size_t{base.materials} + skater.materials.size() + 1);
     append_skater(part, skater, base.materials, base.textures, base.vertices);
+    for (std::size_t i = 0; i < look_flags.size(); ++i) part.materials.at(base.materials + i + 1).flags |= look_flags[i];
     VisualModelUpdate u;
     u.vertex_first = base.vertices;
     u.material_first = base.materials + 1;

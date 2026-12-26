@@ -30,7 +30,7 @@
 //       viewer.publish(make_snapshot());                               // copies
 //       viewer.draw().arrow(contact, contact + normal, debug_colour::yellow);
 //   }
-namespace skate3::assets { class ParkModelLibrary; }
+namespace skate3::assets { class ParkModelLibrary; struct MissionSpatialIndex; }
 
 namespace skate3::viewer {
 
@@ -146,6 +146,9 @@ struct DebugViewerOptions {
     // textures still replaced by the stream's originals unless --no-world-textures; --no-texture-streaming: the Pres copies only.
     bool skate_package = false;
     bool world_textures = true;
+    // ==== mirrored world ==== the finished 3D picture is drawn flipped left to right, the player's skater and board mirrored so that
+    // they read the right way round in it (the host runs the mirrored stance and pad: mirror_world.hpp).
+    bool mirror_world = false;
     bool texture_streaming = true;
     // The focus for the first frame's blocking load (the host's spawn); default: the map's spawn.
     std::optional<std::array<float, 3>> stream_focus;
@@ -306,6 +309,8 @@ public:
     std::optional<float> character_bind_height() const;
     // HOST (map packs' picture camera, --picture-camera): the player's skater and board not drawn (the map alone in the picture).
     void set_player_hidden(bool hidden);
+    // ==== tattoos ==== (HOST) the player's board not drawn, he is (Edit Skater's hand tattoo screens: the set has it in his right hand).
+    void set_board_hidden(bool hidden);
     // ==== baked reflections ==== (tools/deck_viewer/main.cpp SKATE3_BAKE_REFLECTIONS) the bake's hooks: the map view drawn from the
     // next frame on; whether the world's textures round the stream focus have all streamed in; and, for play, the loaded world's
     // probe pack ("" none: render::VulkanRenderer::set_reflection_probes).
@@ -412,6 +417,9 @@ public:
     // words go into the uploaded copy of that material's native bank (kind 4) or PBR strip (kind 11), which is streamed to the GPU
     // (VulkanRenderer::stream_map_texture: inside the next frames, nothing waits). False (nothing changed) when a material or map
     // is not on show or a word is outside its map.
+    // ==== tattoos ==== a face / hand tattoo's charts (images of kinds 18 / 19, their size as they come) and their window's words are shown
+    // from the same frame on (over 15 MB of them wait for the GPU's queued frames). An image's `original`: its copy for the GPU, made ahead
+    // (render::stream_image); without one it is made here.
     bool patch_character_maps(std::span<const assets::MaterialMapPatch> patches);
     // Create-A-Skater: the dynamic shadows take the active cac_camera's rendering collection (csm_cas_*, csm_freeskate);
     // an unknown name restores rendering/cascade_shadowmap.
@@ -471,6 +479,9 @@ public:
         std::uint32_t material_base = 0;
     };
     const MissionHull* mission_hull(std::string_view group) const;
+    // ==== walk-in doors ==== the trigger boxes (by instance id) and the locators (by lower-case name) of a loaded Skate 1 / Skate 2
+    // world's own arenas, from the read that loaded it; nullptr for any other world.
+    std::shared_ptr<const assets::MissionSpatialIndex> old_city_places() const;
     // ==== christmas ==== the world's material id of the decoration shell's material 0 (its material k is base + k); nullopt when the
     // shell was not merged (no pack, or no world). set_decorations replaces the decorations drawn (render::VulkanRenderer::upload_decorations).
     std::optional<std::uint32_t> decoration_material_base() const;
@@ -510,6 +521,7 @@ public:
         std::array<float, 2> window_size{};
     };
     MouseInput mouse_input() const;
+    std::optional<std::array<float, 2>> ui_point(float x, float y) const; // a window client pixel in MouseInput::pointer's units
     // ==== TAS tools ==== (HOST, docs/TAS.md) "Beside": the game picture shown in `game_area` of the window (0..1: x0, y0, x1, y1; its
     // aspect kept, the rest cleared to `clear`) and `ui` drawn over the whole window at its resolution (clip space of the window);
     // nullopt: the picture fills the window as before. Kept until changed. mouse_input's pointer follows the picture.
@@ -682,6 +694,7 @@ public:
     // While held, frames update as usual but draw and present nothing (the window keeps its last presented frame). The photo host
     // holds it while the photo's camera and pose stand in for the scene's, so they are never shown.
     void set_presentation_held(bool);
+    bool world_mirrored() const; // ==== mirrored world ==== DebugViewerOptions::mirror_world
     float render_aspect() const; // internal image width / height (the projection's aspect)
     // Replace the pixels of an uploaded UI texture slot (zero-based, same dimensions).
     void update_ui_texture(std::uint32_t slot, const assets::SkateTexture&);

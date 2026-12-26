@@ -17,7 +17,8 @@ button thats the render that uses the demo render shi".
   (the edit is kept while the editor is open). config.ini `replay_editor = advanced` (or `--advanced-replay-editor`) opens the
   Advanced Editor first; `normal` is the default.
 - Everything works with the mouse and keyboard; a pad does the main things (sticks fly, triggers scrub, RB play, A key, B back,
-  X camera kind, Y hide, D-pad keys / lens, Back leave). The help (H, ?, or the Help button) lists every control.
+  X camera kind, Y hide, D-pad left / right the keys and the trim's ends, up / down the lens, Back leave). The help (H, ?, or the Help
+  button) lists every control.
 - The trim and the FX clips by hand (user, 2026-11-30: "need to be able to trim a clip, also you cant disable a effect once youve
   turned it on"). The trim's ends are green brackets on the ruler, always there (before, they showed only once I / O had set them):
   drag one (the playhead follows it to show that frame; a click puts the playhead there); the transport has Set In (I), Set Out (O)
@@ -125,7 +126,7 @@ button thats the render that uses the demo render shi".
   its presets' LUT / overlay files) and `take.txt` (the normal editor's take). Save (Ctrl+S, or the normal editor's Save Replay) writes it into the projects folder (`--replay-edits-dir`; the playtest:
   `gamedata\replay-edits`); Open (Ctrl+O) lists projects (and plain edit .json files), unpacks its files to
   `<projects>\.open\<name>\`, adds its packs after the installed ones, puts its clip in the editor (Load Demo's path: its recorded
-  frames, same map only) and applies its edit when that clip is the recording.
+  frames; another map's once the game is there) and applies its edit when that clip is the recording.
 - Render Video (Ctrl+R) uses the demo renderer: the ride as a demo (the live recording first goes into the demos folder as
   `<map> edit` clip), the Render Video settings (resolution, fps, quality, HUD, sound) over the editor (the Advanced Editor is covered
   meanwhile), then a headless copy re-runs the demo with `--render-edit <edit json>` (+ `--render-fx-dir` for a project's packs):
@@ -136,7 +137,7 @@ button thats the render that uses the demo render shi".
   the same one when the re-run matches the recording). Keyed cameras follow the recorded skater: a re-run that drifts from the
   recording ("DEMO differs from tick N" in the copy's log) shows its skater elsewhere. Seen in the hidden scripted test runs
   (research/demo/clip_ride.txt, both before and after the Graphics tab: "differs from tick 0"), not looked into here.
-- Quick Export (Ctrl+E) stays: in the game itself, no sound, any recording (section 8). Render Video uses the Graphics tab (section 7).
+- Quick Export (Ctrl+E) stays: in the game itself, any recording (section 8). Render Video uses the Graphics tab (section 7).
 
 ## 7. Graphics tab (the Graphics Overhaul and Render Video's quality)
 
@@ -145,12 +146,19 @@ realistically tanks frame rate but is fine for rendering if we want it to look b
 the whole edit (not keyed), saved in the edit (`"graphics"` in the edit JSON, `studio/graphics.hpp`; defaults are not written).
 
 - Overhaul: Game's (the game's own settings: Game Settings > Mods > Graphics Overhaul) / Off (the retail look, as the mod switched
-  off) / On (this edit's settings; the first On starts from the game's). On shows every setting the mod has, in
-  `assets::HostGraphics` units: Dynamic Lighting, Dynamic Shadows, Live Reflections, Ambient Occlusion, Sun Colour (kelvin, Default),
+  off) / On (this edit's settings; the first On starts from the game's, or from the mod's defaults when the game has the
+  overhaul off). On shows every setting the mod has, in `assets::HostGraphics` units (the newer ones: below): Dynamic Lighting, Dynamic Shadows, Live Reflections, Ambient Occlusion, Sun Colour (kelvin, Default),
   the sky (the mod's skies folder `local/mod-data/graphics-overhaul/skies`, < > to pick; a sky dropped on the window lands there),
   Sky Lighting, Sky Rotation, Sky Brightness (Auto or EV), Street Lamps (Auto / On / Off), Lamp Brightness, Lamp Colour, Light
   Bloom, Fog (Off / Light / Medium / Heavy), Foliage Season, Subsurface Skin, Surface Detail, Neon Indicators, Scene Refinements;
   From the Game / Mod Defaults.
+- The newer settings (2026-12-24, user: "make it so sound and all of the graphics overhaul things work in replay"): Reflections (Live /
+  Baked / Game's), Sun Rays, God Rays, the lamps' picked colour, the fog's density / start / brightness / colour, Depth of Field, Water and
+  a Preset row (< > lays the next of Graphics Overhaul's presets, shipped or the player's own, over the edit at once; "Custom" once
+  something is changed; Depth of Field, Surface Detail and Ambient Occlusion are not in presets and stay). In the edit file they are one
+  object, `"graphics": {"settings": {"more": {...}}}` (`studio::OverhaulExtras`). An edit without it (every file from before) leaves
+  them the game's own, as it always did; the first change of one in the tab gives the edit all of them.
+  `modding::graphics_presets / graphics_preset` (mod_manager.hpp) read the presets as the mod's Load Preset does, the mod on or off.
 - Shown live: `EditorHost::studio_frame` holds the edit's settings over the game's (`studio_play::GraphicsOverride`:
   `host_graphics_for(edit, game's)`) while the Advanced Editor is open, and gives the game its own back on Normal Editor, Exit or
   the editor closing. Render Video's headless copy does the same each frame (`EditRender::graphics`, the first time
@@ -173,17 +181,59 @@ the whole edit (not keyed), saved in the edit (`"graphics"` in the edit JSON, `s
   time from the in point to the out point (`advance`: the speed track's slow motion becomes more frames, each a blend of the two
   recorded ticks around it) and `EditorHost::studio_export` writes each drawn frame's scene without the UI
   (`DebugViewer::set_offline_render(1 / fps, sink, without_ui)`: fixed frame time, textures waited for) through `replay::video::Writer`
-  (Media Foundation / ffmpeg). Esc cancels (nothing is left). No sound: the recording has none.
+  (Media Foundation / ffmpeg). Esc cancels (nothing is left). Sound (2026-12-24): section 10.
 - The retail editor's Render Video (a demo re-run by a headless copy, with sound) is still there with `replay_editor = classic`.
+- **The regular editor has it too** (2026-12-24; user: "add quick export to the regular replay editor"): the menu row **Quick
+  Export** (by Render Video; only listed with at least 0.1 s between the heads) opens 30 fps / 60 fps / Quality: Normal or High /
+  Cancel (the last choice kept while the game runs). One writer for both (`EditorHost::export_begin` / `export_end`); only the
+  clock differs. `EditorScreen` steps `take().param` as RB plays it (`speed_at / length / fps` a video frame, start head to end
+  head), so trim, camera clips, speeds, shake, colour channels and the overhaul are playback's own code. The first pad step keeps
+  the start frame up (the screen composed before it still had the menu), so the video starts one game frame later.
+  - In the video: what playing shows without menus (the HUD row and controller cam, as the menu's HUD / Controller switches say);
+    `without_ui` is off and `PauseMenuHost::quick_export_picture` keeps only those. The progress text and bar go to the window
+    only (`set_window_layout`), so they are on screen and not in the file.
+  - B / Esc / right click cancels. Closing the game (or the editor leaving) under either editor's export removes the half file
+    (`EditorHost::abort_export`; a `video::Writer` dropped without `close()` abandons).
+  - Keyboard and mouse in the regular editor, which read only the pad: over its popups Enter / Esc / arrows are A / B / D-pad and
+    the mouse works the rows; with no pad at all also outside them (X opens the menu), and a click on a button prompt presses it.
+    The popups take the mouse directly: taps sent as pad presses were dropped between the pad's 60 Hz button records.
+  - A press a popup or the export takes is marked as used at once (`EditorScreen::pad`): on a frame shorter than one tick (a fast
+    screen, a 60 fps export) the editor saw it again, so cancelling with B opened the Exit popup.
+  - The sound needs a ride recorded at about the game's pace (0.8 to 1.25, as for playback): a hidden scripted run needs
+    `--script-realtime`, not `--script-live`. `SKATE3_CAPTURE_WINDOW=1` films the window, progress bar included.
 
 ## 9. Open / not done yet
 
 - The Graphics tab is one setting per edit (not keyed: no time-lapse of the sun or the sky yet); Quick Export has none of Render
   Video's quality options.
-- Quick Export has no sound (Render Video has it). Saving a project packs the ride synchronously (a short pause).
-- A project recorded on another map does not open there (go to that map first). The normal editor's Save Replay / Load Replay are
-  HOST rows over the projects; TU3's own CanSaveMedia rows (Upload, its Save Replay, Take Photo) are still not ported.
+- Saving a project packs the ride synchronously (a short pause).
+- A project recorded on another map asks "Go there and watch it?" (Enter / A) and opens once the game is there (DEMO_FILES.md "Load Demo of
+  another map"). The normal editor's Save Replay / Load Replay are HOST rows over the projects; TU3's own CanSaveMedia rows (Upload,
+  its Save Replay, Take Photo) are still not ported.
 - The fisheye is one rendered picture bent: soft in the middle when strong (Render Video's Supersampling sharpens it), nothing past
   82 degrees off the middle. The camera path overlay (P) is drawn as a plain lens.
 - The head camera's head is hips + 0.72 m (INFERRED), not the rig's head joint. Focus / depth of field is not keyed yet (the park
-  post-fx DOF planes are only partly decoded). Audio is not edited (the recording has none).
+  post-fx DOF planes are only partly decoded). Audio is not edited.
+
+## 10. Sound (2026-12-20, 2026-12-24; viewer/src/replay_sound.hpp)
+
+- This game's own ride: while replay frames are recorded, the audio engine's voices go into a ring (5 min 10 s, ~60 MB) on the recording's
+  clock, each frame's history tick marked on it. Music and the world ambience are not in it: they play on live in the editor.
+- Both editors play it while they play, at their speed (`EditorHost::play_speed`: the take's Speed clips, the Advanced Editor's speed track,
+  5 to 400 %): slow motion is slower and deeper, as a tape. Paused, scrubbed, reversed: silent (HOST choice).
+- A saved replay (.s3replay) carries its ride's sound: `sound.xph`, the ring's part of it without loss, packed by Windows' fast XPRESS
+  (6 to 9 MB a minute, 0.1 s for two minutes; 11.5 MB a minute unpacked). It is there at once and is the ride's own. An older game opens
+  such a file as before and ignores it.
+- A demo file carries it too, at 4 bits a sample (2 MB a minute; DEMO_FILES.md "The clip's sound").
+- A demo or replay saved before 2026-12-24 holds no sound: a hidden copy of the game re-runs the ride (the way Render Video does,
+  320 x 180, below normal priority) and writes what it sounded like with each tick's place (`--render-sound FILE`, voices only). The editor
+  takes it over when the copy ends; until then the ride is silent, and the first Quick Export press says so (the second one exports without).
+  Saving the replay again keeps it. The copy runs every tick from the map load, so a clip from late in a long session takes minutes. No copy:
+  a file marked unverifiable (its re-run is another ride), less than 6 GB of free memory. A re-run that differs from the recording is used,
+  with a line saying it may not match. Leaving the editor, another file, Render Video or Validate stop the copy (it starts again after the
+  last two).
+- In step: a tick's place in the sound comes from a line through the marks of the second either side (`smooth_at`), without the jitter of
+  the frames they sit on. The editor's stream is pulled back to it by at most 2 % of speed, or put there when it is 80 ms off.
+- Quick Export: each video frame takes the sound between its own playhead and the next one's (`ReplaySound::between`), so nothing drifts and
+  the speed track's slow motion is in it. No music or ambience (Render Video has them, and there slow motion keeps each sound's own pitch: the game
+  itself runs slower).

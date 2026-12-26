@@ -17,10 +17,12 @@
 #include "skate3/assets/local_cas_graphics.hpp"
 #include "skate3/assets/mod_icons.hpp"
 #include "skate3/modding/mod_manager.hpp"
+#include "skate3/replay/studio_play.hpp" // ==== replay studio ==== the Graphics tab
 #include "skate3/modding/realistic_mod.hpp"
 #include "skate3/modding/windows_media.hpp"
 #include "skate3/render/host_sky.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -187,6 +189,15 @@ int main() {
         mm.set_enabled("media-controls", false);
         check(!mm.is_running("media-controls") && read(priv / "mods.txt").find("media-controls") == std::string::npos,
               "switched off again, it stops and mods.txt no longer names it (off is its default)");
+        { // a page of the game's own (Video Settings > HDR) outlives a mod's switch, and the mods' pages are there once
+            auto& all = assets::host_settings();
+            all.screens.push_back({.owner = "core:hdr", .id = "hdr"});
+            const auto pages = all.screens.size();
+            mm.set_enabled("media-controls", true);
+            mm.set_enabled("media-controls", false);
+            check(all.find("core:hdr/hdr") >= 0 && all.find("core:mods/mods") == 0 && all.screens.size() == pages, "the game's own settings pages stay when a mod is switched");
+            all.remove_owner("core:hdr");
+        }
         // ---- Better Party Play's Scoring Boxes row: Off / On, kept in the mod's storage
         {
             const auto boxes = [] {
@@ -428,6 +439,123 @@ int main() {
                 check(!host->map_photo_exists("fe\\skate2\\no_such_photo"), "a missing Skate 2 photo was found");
                 std::cout << "ok Skate 2 location photos\n";
             } else std::cout << "Skate 2 location photos not checked (no Skate 2 data)\n";
+        }
+        { // ==== replay editor ==== (user 2026-12-24: "make this shi just go left and right to toggle on and off i dont need no submenu") its menu
+          // on the game's popup movie: a value changes where it stands, and the movie shows it with the highlight still on that row
+            auto& replay = host->replay_editor();
+            check(replay.screen && replay.popup, "the Replay Editor and its popup loaded");
+            auto& editor = *replay.screen;
+            bool hud = true;
+            replay.model.seconds = 10.;
+            replay.model.hud = [&] { return hud; };
+            replay.model.set_hud = [&](bool on) { hud = on; };
+            const auto push = [&](std::uint16_t button) {
+                for (int i = 0; i < 24; ++i) { editor.pad({.buttons = i == 0 ? button : std::uint16_t{0}}, 1. / 60.); editor.update(1. / 60.); }
+            };
+            const auto lit = [&](std::u16string_view row) { // (the highlighted row's words are drawn again for its glow)
+                std::vector<std::u16string> t;
+                texts(replay.popup->player()->root(), t);
+                return std::count(t.begin(), t.end(), row) > 1;
+            };
+            editor.open();
+            for (int i = 0; i < 3; ++i) push(0);
+            push(editor.skate_create ? 0x4000 : 0x2000); // X (the stock editor: B)
+            check(replay.popup->is_open() && lit(u"Advanced Editor"), "its menu opens on the first row");
+            push(0x0002);
+            check(lit(u"Quick Export"), "D-pad down: Quick Export");
+            push(0x0002);
+            check(lit(u"HUD: On"), "D-pad down again: HUD: On");
+            push(0x0008);
+            check(!hud && lit(u"HUD: Off") && !lit(u"Advanced Editor"), "right: HUD: Off, with the highlight still on it");
+            push(0x0004);
+            check(hud && lit(u"HUD: On"), "left: HUD: On again");
+            push(0x0002);
+            push(0x1000);
+            check(replay.other_fisheye && lit(u"Other Fisheye: On"), "down and A: Other Fisheye: On");
+            push(0x0002);
+            check(lit(u"Fisheye Border: On"), "which brings the Fisheye Border row below it");
+            push(0x2000);
+            check(!replay.popup->is_open(), "B closes the menu");
+            editor.close();
+            for (int i = 0; i < 60; ++i) editor.update(1. / 60.);
+            replay.other_fisheye = false;
+            replay.model.hud = nullptr;
+            replay.model.set_hud = nullptr;
+        }
+        { // ==== skate.Reel ==== (user 2026-12-24: "it will just softlock you in the skate.reel") a message or a question over My Replays: its
+          // answer gives the list back with the pad, and leaving the list leaves the menu
+            const auto folder = std::filesystem::temp_directory_path() / "skate3_mods_check_reel";
+            std::error_code folder_error;
+            std::filesystem::remove_all(folder, folder_error);
+            std::filesystem::create_directories(folder);
+            const auto file_of = [&](const char* name, int newer) { // (the newest is listed first)
+                const auto file = folder / (std::string(name) + ".s3demo");
+                std::ofstream(file, std::ios::binary) << "S3DEMO 2\nmap Industrial.skate\nclip 0 600\nticks\n";
+                std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now() + std::chrono::minutes(newer));
+            };
+            file_of("first", 2);
+            file_of("second", 1);
+            if (auto* studio = host->replay_editor().studio.get()) studio->links.edits_dir = folder;
+            host->reel_demos_folder = [&] { return folder; };
+            std::string answer, asked;
+            host->reel_open = [&](const std::filesystem::path& file, bool, bool confirmed) {
+                asked = file.stem().string() + (confirmed ? ", yes" : "");
+                return confirmed ? std::string() : answer;
+            };
+            auto& menu = host->pause_frontend();
+            const auto steps = [&](int n) { for (int i = 0; i < n; ++i) host->update_for_test(1. / 60.); };
+            const auto push = [&](assets::FeInput in) { host->input(in); steps(60); };
+            const auto message = [&]() -> std::string { // the popup in front, "" when the list is
+                const auto* popup = dynamic_cast<const assets::ChoicePopup*>(menu.current_screen());
+                return popup ? popup->description_id : std::string();
+            };
+            const auto listed = [&] { return dynamic_cast<const assets::CommonBrowserScreen*>(menu.current_screen()) != nullptr; };
+            const auto open_reel = [&] {
+                assets::CrossbarItem row;
+                row.sub_option_kind = 3;
+                menu.sub_option_selected(row, 0);
+                steps(120);
+            };
+            open_reel();
+            check(listed(), "My Replays opens");
+            answer = "!It cannot be opened";
+            push(assets::FeInput::select);
+            check(asked == "first" && message() == "#It cannot be opened", "A on the first item says why it does not open");
+            push(assets::FeInput::select);
+            check(listed(), "OK: the list again");
+            push(assets::FeInput::right);
+            answer = "?Go there and watch it?";
+            push(assets::FeInput::select);
+            check(asked == "second" && message() == "#Go there and watch it?", "which still takes the pad: the second item asks");
+            push(assets::FeInput::down);
+            push(assets::FeInput::select);
+            check(listed() && asked == "second", "No: the list again, on the same item");
+            push(assets::FeInput::option);
+            check(message() == "ID_MEMCARD_PROMPT_DELETE_REPLAY", "X asks before it deletes");
+            push(assets::FeInput::select);
+            check(listed() && std::filesystem::exists(folder / "second.s3demo"), "No: the list again, the file still there");
+            push(assets::FeInput::select);
+            push(assets::FeInput::select);
+            steps(240);
+            check(asked == "second, yes" && !host->active(), "Yes: it opens, and nothing of the menu keeps the game paused");
+            open_reel();
+            push(assets::FeInput::back);
+            push(assets::FeInput::back);
+            steps(240);
+            check(!host->active(), "B twice leaves the menu");
+            for (const bool answered : {true, false}) { // a question asked in play (a walk-in teleporter's) opened the pause menu once it was answered
+                int told = -1;
+                host->show_park_popup("#Go in?", {"ID_COMMON_NO", "ID_COMMON_YES"}, 1, [&](int option) { told = option; }, "#Door", assets::PopupWait{true, [&] { told = 5; }});
+                steps(60);
+                check(message() == "#Go in?", "a question comes up in play");
+                push(answered ? assets::FeInput::select : assets::FeInput::back);
+                check(told == (answered ? 1 : 5) && menu.closed(), "answered, or left with B: back to play");
+                steps(240);
+                check(!host->active(), "and nothing of the menu keeps the game paused");
+            }
+            host->reel_demos_folder = nullptr;
+            host->reel_open = nullptr;
+            std::filesystem::remove_all(folder, folder_error);
         }
         auto* options = host->options_screen();
         options->free_play = true;
@@ -958,14 +1086,14 @@ int main() {
                   graphics_panel_fits(),
               "Weather's page: Weather (Clear), Weather Intensity, Random Weather, Random Every (5 Minutes) within the viewport");
         press(assets::FeInput::down); // Weather
-        const std::pair<int, std::u16string_view> order[] = {{5, u"Sunny"}, {4, u"Cloudy"}, {6, u"After Rain"}, {2, u"Rain"}, {3, u"Thunderstorm"}, {1, u"Snow"}, {0, u"Clear"}};
+        const std::pair<int, std::u16string_view> order[] = {{5, u"Sunny"}, {4, u"Cloudy"}, {6, u"After Rain"}, {2, u"Rain"}, {3, u"Thunderstorm"}, {7, u"Light Snow"}, {1, u"Snow"}, {0, u"Clear"}};
         bool in_order = true;
         for (const auto& [kind, name] : order) {
             press(assets::FeInput::right);
             in_order = in_order && render::host_lighting().weather.kind == kind && has(name);
             if (kind == 2) check(weather_storage().find("weather\ts:rain") != std::string::npos, "Rain is saved in the Weather mod's storage");
         }
-        check(in_order, "Right on Weather steps Sunny, Cloudy, After Rain, Rain, Thunderstorm, Snow and round to Clear, each published");
+        check(in_order, "Right on Weather steps Sunny, Cloudy, After Rain, Rain, Thunderstorm, Light Snow, Snow and round to Clear, each published");
         press(assets::FeInput::right); // Sunny
         press(assets::FeInput::right); // Cloudy
         press(assets::FeInput::down); // Weather Intensity
@@ -1007,7 +1135,7 @@ int main() {
         check(render::host_lighting().weather.fade, "Weather Fade On again");
         press(assets::FeInput::up); // Random Every
         { // a long run of it: a change every 1.2 to 2.8 minutes, never the same twice running, snow rarely
-            std::array<int, 7> picks{};
+            std::array<int, render::weather_kinds> picks{};
             int changes = 0, last = render::host_lighting().weather.kind;
             bool repeat = false;
             double longest = 0, since = 0;
@@ -1018,7 +1146,7 @@ int main() {
                     if (line.find("random weather:") != std::string::npos) {
                         const int now = render::host_lighting().weather.kind;
                         repeat = repeat || now == last;
-                        ++picks[static_cast<std::size_t>(std::clamp(now, 0, 6))];
+                        ++picks[static_cast<std::size_t>(std::clamp(now, 0, render::weather_kinds - 1))];
                         ++changes;
                         longest = std::max(longest, since);
                         since = 0;
@@ -1026,7 +1154,7 @@ int main() {
                     }
             }
             std::cout << "    random weather over 120000 s: " << changes << " changes; clear " << picks[0] << ", snow " << picks[1] << ", rain "
-                      << picks[2] << ", storm " << picks[3] << ", cloudy " << picks[4] << ", sunny " << picks[5] << ", after rain " << picks[6] << '\n';
+                      << picks[2] << ", storm " << picks[3] << ", cloudy " << picks[4] << ", sunny " << picks[5] << ", after rain " << picks[6] << ", light snow " << picks[7] << '\n';
             check(changes > 700 && changes < 1700 && longest <= 2.8 * 60 + 1 && !repeat, "Random Weather changes every 1.2 to 2.8 minutes, never to the same");
             check(std::all_of(picks.begin(), picks.end(), [](int n) { return n > 0; }) && picks[1] * 100 < changes * 10 &&
                       picks[1] * 2 < picks[2],
@@ -1035,8 +1163,8 @@ int main() {
         pump();
         tick(30);
         const int rolled = render::host_lighting().weather.kind;
-        static constexpr std::u16string_view kind_names[] = {u"Clear", u"Snow", u"Rain", u"Thunderstorm", u"Cloudy", u"Sunny", u"After Rain"};
-        check(has(kind_names[static_cast<std::size_t>(std::clamp(rolled, 0, 6))]) && has(u"2 Minutes"),
+        static constexpr std::u16string_view kind_names[] = {u"Clear", u"Snow", u"Rain", u"Thunderstorm", u"Cloudy", u"Sunny", u"After Rain", u"Light Snow"};
+        check(has(kind_names[static_cast<std::size_t>(std::clamp(rolled, 0, render::weather_kinds - 1))]) && has(u"2 Minutes"),
               "the open page shows the weather Random Weather changed to");
         press(assets::FeInput::up); // Random Weather
         press(assets::FeInput::left); // Off: the weather now stays
@@ -2190,8 +2318,11 @@ int main() {
             tick(90);
         };
         open_graphics_section(GraphicsSection::presets);
-        check(has(u"Save New Preset") && has(u"Saved Preset") && has(u"Big Sky") && has(u"Load Preset") && graphics_panel_fits(),
-              "A fresh profile shows Save New Preset and the shipped looks (Big Sky first)");
+        check(has(u"Save New Preset") && has(u"Saved Preset") && has(u"Autumn Evening") && has(u"Load Preset") && graphics_panel_fits(),
+              "A fresh profile shows Save New Preset and the shipped looks (Autumn Evening first)");
+        const auto pick_preset = [&](std::u16string_view name) { // on the Saved Preset row
+            for (int i = 0; i < 32 && !has(name); ++i) press(assets::FeInput::right);
+        };
         const auto night_preset = graphics_data / "presets" / "look-campus night.txt";
         press(assets::FeInput::select);
         check(host->typing() != nullptr, "The save row opens text entry");
@@ -2228,10 +2359,9 @@ int main() {
         mm.set_enabled("graphics-overhaul", true);
         pump();
         open_graphics_section(GraphicsSection::presets);
-        check(has(u"Big Sky") && !has(u"Day 1") && !has(u"Night 1"), "After restart the saved and shipped names are listed (Big Sky first)");
-        press(assets::FeInput::down); // Saved Preset: Big Sky, Bright Morning, Campus Night
-        press(assets::FeInput::right);
-        press(assets::FeInput::right);
+        check(has(u"Autumn Evening") && !has(u"Day 1") && !has(u"Night 1"), "After restart the saved and shipped names are listed (Autumn Evening first)");
+        press(assets::FeInput::down); // Saved Preset
+        pick_preset(u"Campus Night");
         press(assets::FeInput::down); // Load Preset
         press(assets::FeInput::select);
         check(has(u"Loaded") && assets::host_graphics() == night_look,
@@ -2241,34 +2371,70 @@ int main() {
         mm.set_enabled("graphics-overhaul", true);
         pump();
         check(assets::host_graphics() == night_look, "The loaded look becomes the current settings on restart");
-        // a shipped look (modding/data/graphics-overhaul, the post-build copy next to the exe): its sky is copied in and decodes
+        // every shipped look (modding/data/graphics-overhaul, the post-build copy next to the exe), loaded from the menu: its sky is copied
+        // into skies/ and decodes, Dynamic Lighting and God Rays on, Sun Rays off (user, 2026-12-23: "keep sunrays but dont use any of them
+        // in the presets"), Street Lamps Auto (On stayed with the next sky picked), which lights the night looks only
+        struct Look { std::u16string_view name; const char* sky; bool night; };
+        static constexpr Look kLooks[] = {
+            {u"Autumn Evening", "Autumn Evening.exr", false}, {u"Big Sky", "Big Sky.exr", false}, {u"Blue Hour", "Blue Hour.exr", true},
+            {u"Bright Morning", "Bright Morning.exr", false}, {u"Cherry Blossom", "Sunny Day.exr", false}, {u"Driiftys Look", "Moonlit Night.exr", true},
+            {u"Golden Hour", "Golden Hour.exr", false}, {u"Misty Dawn", "Misty Dawn.exr", false}, {u"Moonlit Night", "Moonlit Night.exr", true},
+            {u"Overcast", "Overcast.exr", false}, {u"Purple Night", "Purple Night.exr", true}, {u"Red Night", "Red Night.exr", true},
+            {u"Summer Haze", "Sunny Day.exr", false}, {u"Sunny Day", "Sunny Day.exr", false}, {u"Winter Day", "Big Sky.exr", false},
+        };
         open_graphics_section(GraphicsSection::presets);
-        press(assets::FeInput::down); // Saved Preset: Big Sky first after the restart
-        press(assets::FeInput::down); // Load Preset
-        press(assets::FeInput::select);
-        assets::host_graphics_settle();
-        check(has(u"Loaded") && fs::is_regular_file(graphics_data / "skies" / "Big Sky.exr") && assets::host_graphics().sky.ends_with("Big Sky.exr") &&
-                  assets::host_graphics().dynamic_lighting && assets::host_graphics().god_rays > 0.f && assets::host_sky_status() == "ready",
-              "Loading the shipped Big Sky copies its sky into skies/, turns on Dynamic Lighting and God Rays, and the EXR decodes");
-        // every shipped look leaves Street Lamps on Auto (the night ones forced On, which stayed with the next sky picked), and Auto lights
-        // the night looks only. The list once round, from Big Sky back to it; null: the two saved above
-        struct Look { const char* sky; bool night; };
-        for (const auto& look : {Look{"Bright Morning.exr", false}, Look{}, Look{}, Look{"Moonlit Night.exr", true}, Look{"Golden Hour.exr", false},
-                                 Look{"Moonlit Night.exr", true}, Look{"Overcast.exr", false}, Look{"Red Night.exr", true}, Look{"Sunny Day.exr", false}, Look{"Big Sky.exr", false}}) {
-            press(assets::FeInput::up); // Saved Preset
-            press(assets::FeInput::right);
+        press(assets::FeInput::down); // Saved Preset
+        for (const auto& look : kLooks) {
+            std::string name;
+            for (const char16_t c : look.name) name += static_cast<char>(c);
+            pick_preset(look.name);
             press(assets::FeInput::down); // Load Preset
-            if (!look.sky) continue;
             press(assets::FeInput::select);
             assets::host_graphics_settle();
+            const auto g = assets::host_graphics();
             const auto lighting = render::host_lighting();
-            check(assets::host_graphics().sky.ends_with(look.sky) && assets::host_graphics().street_lamps == 1 && lighting.sky &&
+            check(has(look.name) && has(u"Loaded") && fs::is_regular_file(graphics_data / "skies" / look.sky) && g.sky.ends_with(look.sky) &&
+                      assets::host_sky_status() == "ready" && lighting.sky,
+                  "the shipped " + name + " loads, its sky copied into skies/ and decoded");
+            check(g.dynamic_lighting && g.god_rays > 0.f && g.sun_rays == 0.f && g.street_lamps == 1 &&
                       render::host_lamp_strength(lighting, true) == (look.night ? 1.f : 0.f),
-                  std::string("a shipped look with ") + look.sky + ": Street Lamps Auto, " + (look.night ? "lit" : "off"));
+                  name + ": Dynamic Lighting and God Rays on, Sun Rays off, Street Lamps Auto, " + (look.night ? "lit" : "off"));
+            // ==== replay studio ==== the Advanced Editor's Graphics tab: the same preset picked there is the same look, every setting of it,
+            // whatever the game itself shows; an edit from before the newer settings leaves those the game's
+            namespace play = replay::studio_play;
+            using replay::studio::OverhaulMode;
+            assets::HostGraphics laid = g, plain;
+            laid.sky.clear(); laid.fog = 0; laid.god_rays = 0.f; laid.dynamic_lighting = false; laid.fog_look = {}; laid.sun_temperature_kelvin = 9000;
+            check(modding::graphics_preset(name, laid, priv).empty() && laid == g, name + ": the Replay Editor's preset is the menu's, setting for setting");
+            const auto edit = play::overhaul_settings_of(g);
+            plain.mouse_lock = g.mouse_lock; plain.weather = g.weather; plain.weather_intensity = g.weather_intensity; plain.weather_wetness = g.weather_wetness;
+            plain.weather_fade = g.weather_fade; plain.weather_mod_off = g.weather_mod_off; plain.weather_off = true;
+            check(play::host_graphics_for({OverhaulMode::on, edit, {}}, plain) == g, name + ": an edit with it shows all of it over a game without the overhaul");
+            auto older = edit;
+            older.more.reset();
+            const auto with_older = play::host_graphics_for({OverhaulMode::on, older, {}}, plain);
+            check(with_older.god_rays == plain.god_rays && with_older.fog_look == plain.fog_look && with_older.dof == plain.dof && with_older.weather_off && with_older.sky == g.sky,
+                  name + ": an older edit keeps the game's rays, fog look and depth of field");
+            press(assets::FeInput::up); // Saved Preset
         }
-        press(assets::FeInput::up); // Saved Preset: back to Campus Night for the checks below
-        press(assets::FeInput::right);
-        press(assets::FeInput::right);
+        {   // none shipped that the list above leaves out
+            fs::path shipped = "modding/data/graphics-overhaul";
+            if (!fs::is_directory(shipped)) shipped = viewer::host::resolve_demo_asset("mods/graphics-overhaul/looks");
+            std::size_t files = 0;
+            for (const auto& entry : fs::directory_iterator(shipped / "presets")) {
+                const auto text = read(entry.path());
+                check(text.find("sun_rays\tb:0") != std::string::npos && text.find("god_rays\tb:1") != std::string::npos,
+                      "a shipped preset file has Sun Rays off and God Rays on");
+                ++files;
+            }
+            check(files == std::size(kLooks), "every shipped preset is in the list checked above");
+            const auto names = modding::graphics_presets(priv);
+            check(names.size() == files + 2 && std::find(names.begin(), names.end(), "Campus Night") != names.end() && std::find(names.begin(), names.end(), "Golden Hour") != names.end(),
+                  "the Replay Editor lists the player's own two presets and every shipped one");
+            assets::HostGraphics untouched;
+            check(!modding::graphics_preset("No Such Look", untouched, priv).empty() && untouched == assets::HostGraphics{}, "an unknown preset changes nothing");
+        }
+        pick_preset(u"Campus Night"); // back to it for the checks below
         press(assets::FeInput::down); // Load Preset
         press(assets::FeInput::select);
         check(assets::host_graphics() == night_look, "Campus Night loads again after a shipped look");

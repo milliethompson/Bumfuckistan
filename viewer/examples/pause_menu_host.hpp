@@ -23,6 +23,7 @@
 #include "ce_tournament_icon.hpp" // ==== tournament ==== the Tournament row's icon
 #include "pb_overlay.hpp"  // ==== PB Leaderboard ==== the overlay
 #include "chat_box.hpp"    // ==== chat box ==== the online chat, CS:GO's way
+#include "skate_feed.hpp"  // ==== skate.Feed ==== the newest release's notes
 #include "menu_mouse.hpp"  // ==== mouse ==== the game's own menus by the mouse
 #include "skate3/assets/other_panel_art.hpp" // ==== Game Settings > Mods > Other ==== the card's art
 #include "skate3/assets/party_play_setup.hpp" // ==== Party Play setup ==== the map pick and the one settings page
@@ -1107,17 +1108,21 @@ public:
             if(!park_popup_){if(chosen)chosen(default_option);return;}
             park_popup_->title_id=title;park_popup_->description_id=description;park_popup_->options=options;park_popup_->default_option=default_option;
             park_popup_->cancelable=wait.cancelable;
-            park_popup_->chosen=[this,chosen](int i){park_popup_elapsed_=nullptr;if(chosen)deferred_.push_back([chosen,i]{chosen(i);});};
-            park_popup_->cancelled=[this,cancelled=wait.cancelled]{park_popup_elapsed_=nullptr;if(cancelled)deferred_.push_back(cancelled);};
+            // Asked in play (no screen up): play goes on after it, no pause menu (TU3: a popup over the world pops back to the world).
+            const bool from_play=pause_fe->closed()||(park_popup_from_play_&&pause_fe->current_screen()==park_popup_.get()); // (or in such a one's place)
+            park_popup_from_play_=from_play;
+            park_popup_->chosen=[this,chosen,from_play](int i){if(from_play)pause_fe->pop_to_world();park_popup_elapsed_=nullptr;if(chosen)deferred_.push_back([chosen,i]{chosen(i);});};
+            park_popup_->cancelled=[this,cancelled=wait.cancelled,from_play]{if(from_play)pause_fe->pop_to_world();park_popup_elapsed_=nullptr;if(cancelled)deferred_.push_back(cancelled);};
             park_popup_wait_ms_=wait.after_ms;park_popup_elapsed_=wait.elapsed;
             // ==== skate.Park editor ==== over the TU3 editor (FE state 53 / 55, or its quick menu) the popup is an overlay: the
             // editor's movie stays under it and is the current screen again after the choice, with no pause menu in between (TU3:
-            // StateManagerFrontEnd's popup list over the state, E+52 / S+52 = 1 until the callback). Elsewhere (Save Park, My Parks)
-            // it replaces the screen as before. ==== Party Play ==== over the crossbar (a "#Party Play" row's confirmation) it is TU3's
-            // popup over the crossbar state: the crossbar stays drawn under it and is current again after the choice.
+            // StateManagerFrontEnd's popup list over the state, E+52 / S+52 = 1 until the callback). So it is over every other screen (My
+            // Replays, My Parks, a settings page): replaced by the popup, one stayed open without the pad and held the game (2026-12-24).
+            // ==== Party Play ==== over the crossbar (a "#Party Play" row's confirmation) it is TU3's popup over the crossbar state: the
+            // crossbar stays drawn under it and is current again after the choice.
             if(pause_fe->in_crossbar()&&pause_fe->push_crossbar_popup("ParkPopup")){}
             else if(over_map&&pause_fe->push_map_popup("ParkPopup")){} // ==== challenge proposals ==== (false unless the map is the current state)
-            else if(!((park_editor_on_top()||park_editor_under_overlay())&&pause_fe->push_overlay("ParkPopup")))pause_fe->open_screen("ParkPopup");
+            else if(!pause_fe->push_overlay("ParkPopup"))pause_fe->open_screen("ParkPopup"); // (no screen up: from play)
             std::cout<<"PARK_POPUP "<<description<<(wait.cancelable?" (B cancels)":"")<<'\n';
         });
     }
@@ -2282,6 +2287,7 @@ public:
         if(loading_outro)return "loading screen / fade";                                                   // G1 ScreenHider fade, G7 LoadScreenManager
         if(pause_fe->active())return "an FE screen is up (Start hub, popup or pushed state)";              // G8 popups, G9 active state / hub screenState != 0
         if(freeskate_options&&freeskate_options->is_open())return "free skate options screen";            // G9
+        if(party_start_active()&&!demo_playing_)return "Party Play's ready screen (FE state 32)";          // G9 (the editor's A answered it, unseen); a watched demo's takes no A
         // TU3's pre-handler refuses it in an online session (MP type 22) and the port's online crossbar has the Replay Editor row off
         // (crossbar_menu.cpp online_row_enabled: the game goes on under the pause menu there); HOST (user, 2026-11-30: "player can open
         // replay editor while in a challenge"): Back is refused in an online round. HOST (user, 2026-12-11, "online freeplay"): with
@@ -2437,9 +2443,52 @@ public:
         replay::Pad pad{};
         if(render_over_editor_&&!(options_&&options_->is_open()))render_over_editor_=false;
         if(has_pad&&!render_over_editor_)pad={g.wButtons,g.bLeftTrigger,g.bRightTrigger,g.sThumbLX,g.sThumbLY,g.sThumbRX,g.sThumbRY};
+        if(!render_over_editor_)replay_keys(viewer,pad,has_pad);
         replay_editor_.covered=render_over_editor_; // ==== replay studio ==== Render Video's settings over the Advanced Editor
         if(replay_editor_.frame(viewer,pad,seconds,replay_trace_)&&pause_fe->active())pause_fe->toggle(); // Flow 145
     }
+    // ==== quick export ==== the regular editor reads the pad only. Over its popups (and an export) the keyboard works too: Enter is A,
+    // Esc is B, the arrows the D-pad; with no pad at all the same outside them, X opening its menu, and the mouse's presses come here.
+    bool replay_popup_up()const{
+        return (replay_editor_.popup&&replay_editor_.popup->is_open())||(replay_editor_.help&&replay_editor_.help->is_open())
+               ||(replay_editor_.screen&&replay_editor_.screen->exporting());
+    }
+    void replay_keys(DebugViewer& viewer,replay::Pad& pad,bool has_pad){
+        if(!replay_editor_.screen||replay_editor_.studio_active()||replay_naming()||(has_pad&&!replay_popup_up()))return;
+        if(viewer.key_down(VK_RETURN))pad.buttons&=static_cast<WORD>(~XINPUT_GAMEPAD_START); // (a Keyboard pad's Enter is its Start)
+        static constexpr std::pair<int,WORD> keys[]{{VK_RETURN,XINPUT_GAMEPAD_A},{VK_ESCAPE,XINPUT_GAMEPAD_B},{VK_UP,XINPUT_GAMEPAD_DPAD_UP},
+            {VK_DOWN,XINPUT_GAMEPAD_DPAD_DOWN},{VK_LEFT,XINPUT_GAMEPAD_DPAD_LEFT},{VK_RIGHT,XINPUT_GAMEPAD_DPAD_RIGHT},{'X',XINPUT_GAMEPAD_X}};
+        for(const auto& [key,bit]:keys)if(viewer.key_down(key)||viewer.key_pressed(key))pad.buttons|=bit;
+        if(!has_pad)pad.buttons|=take_mouse_pad();
+    }
+    // What the screen and the video show while the regular editor exports: the video has what playing the clip shows (the HUD, the
+    // controller overlay), never a menu; how far it is goes over the window only, so it is on screen and not in the file.
+    void quick_export_picture(DebugViewer& viewer,std::size_t hud_vertices,std::size_t hud_batches,bool editor_hud){
+        const auto* const editor=replay_editor_.screen;
+        if(!editor||!editor->exporting()){if(std::exchange(export_overlay_,false))viewer.set_window_layout(std::nullopt,{},{},{});return;}
+        if(!controller_only_){ // (a controller-only video is that already)
+            pause_vertices.resize(std::min(pause_vertices.size(),editor_hud?hud_vertices:0));
+            pause_batches.resize(std::min(pause_batches.size(),editor_hud?hud_batches:0));
+            draw_controller_cam();}
+        const auto screen=assets::apt_screen();
+        if(!screen.width||!screen.height)return;
+        const auto first=pause_vertices.size(),first_batch=pause_batches.size();
+        const float middle=360.f*screen.width/screen.height;
+        const auto centred=[&](const std::string& text,float top,float height){draw_hud_label(text,middle-hud_label_width(text,height)*.5f,top,height,true);};
+        centred("Exporting video... "+std::to_string(static_cast<int>(editor->export_progress()*100.0))+" %",628.f,24.f);
+        draw_hud_bar(middle-160.f,660.f,320.f,6.f,static_cast<float>(editor->export_progress()));
+        centred("B / Esc cancels",674.f,17.f);
+        std::vector<render::UiVertex> v(pause_vertices.begin()+static_cast<std::ptrdiff_t>(first),pause_vertices.end());
+        std::vector<render::UiBatch> b(pause_batches.begin()+static_cast<std::ptrdiff_t>(first_batch),pause_batches.end());
+        for(auto& batch:b)batch.first_vertex-=static_cast<std::uint32_t>(first);
+        pause_vertices.resize(first);pause_batches.resize(first_batch);
+        if(const auto window=viewer.mouse_input().window_size;window[0]>0.f&&window[1]>0.f){ // (the window's shape, not the picture's)
+            const float squeeze=(static_cast<float>(screen.width)/screen.height)/(window[0]/window[1]);
+            for(auto& vertex:v)vertex.position[0]*=squeeze;}
+        viewer.set_window_layout(std::array<float,4>{0.f,0.f,1.f,1.f},std::move(v),std::move(b),{0.f,0.f,0.f,1.f});
+        export_overlay_=true;
+    }
+    bool export_overlay_=false;
     bool replay_trace_=false; // --replay-trace: one line per presented editor frame
 
     // ==== pause submenus ==== On Screen Help feeds: the Manual Meter per game frame (balance = -right stick Y).
@@ -2727,6 +2776,8 @@ public:
     static void party_save(const std::string& key,int value){party_store(key,"n:"+std::to_string(value));}
     bool in_spawn_skater()const{return pause_fe->in_spawn_skater();}
     bool in_crossbar()const{return pause_fe->in_crossbar();}
+    // ==== skate.Feed ==== the Career row's page while it is up (main.cpp fills it), else nullptr
+    SkateFeedPage* skate_feed_page()const{return skate_feed_&&skate_feed_->is_open()?&skate_feed_->page:nullptr;}
     void open_spawn_picker(){pause_fe->open_spawn_picker();}
     void toggle() { pause_fe->toggle(); }
     // ==== pause menu ==== HOST test aid SKATE3_CROSSBAR_ROWS=1: each time the crossbar opens (or its mode changes while open), its mode,
@@ -2759,7 +2810,7 @@ public:
     }
     std::string crossbar_rows_logged_;
     bool crossbar_tables_logged_=false;
-    void update_for_test(double seconds){update_custom_fonts();update_hud_style();update_hud_edge();pause_fe->update(seconds);update_name_box_preview(seconds);}
+    void update_for_test(double seconds){run_deferred();update_custom_fonts();update_hud_style();update_hud_edge();pause_fe->update(seconds);update_name_box_preview(seconds);}
     // test hook (mods_check): one frame of the now-playing card alone, as render() draws it (==== Movable HUD ==== its place)
     void now_playing_frame_for_test(double seconds,std::vector<render::UiVertex>& v,std::vector<render::UiBatch>& b){
         if(chyron){chyron->update(seconds);chyron->render(v,b);}}
@@ -2814,11 +2865,15 @@ public:
     // ready screen and popups, Free Play's options): its clicks become pad presses (take_mouse_pad), one every other frame.
     void menu_mouse(std::optional<std::array<float,2>> at,bool left,bool right,float wheel,bool pad_menu=false){
         const bool fe=pause_fe->active();
-        pad_menu=!fe&&(pad_menu||(party_start_&&party_start_->is_open())||(throwdown_results_&&throwdown_results_->is_open())||(end_popup_&&end_popup_->is_open())
-                      ||reward_summary_active()||milestone_unlock_active()||teammate_unlock_active()||freeskate_open());
+        // ==== quick export ==== the regular replay editor reads the pad: over its popups (and an export: right click cancels) the mouse
+        // works them; otherwise only a click on a button prompt's picture counts (X: its menu)
+        const bool editor=replay_active()&&!render_over_editor_&&replay_editor_.screen&&!replay_editor_.studio_active();
+        const bool prompts_only=editor&&!replay_popup_up();
+        pad_menu=editor||(!fe&&(pad_menu||(party_start_&&party_start_->is_open())||(throwdown_results_&&throwdown_results_->is_open())||(end_popup_&&end_popup_->is_open())
+                      ||reward_summary_active()||milestone_unlock_active()||teammate_unlock_active()||freeskate_open()));
         std::optional<std::array<float,2>> clip;
         if(at)clip=std::array{2.f*(*at)[0]/ui_width()-1.f,(*at)[1]/360.f-1.f};
-        if((!fe&&!pad_menu)||typing()||mods_layout_.shown||random_picker_.open||pb_.is_open()||(replay_active()&&!render_over_editor_)||(cas_open()&&create_skater_->pointer_on_slider())){ // (Edit Skater's colour bars: its own)
+        if((!fe&&!pad_menu)||typing()||mods_layout_.shown||random_picker_.open||pb_.is_open()||(replay_active()&&!render_over_editor_&&!editor)||(cas_open()&&create_skater_->pointer_on_slider())){ // (Edit Skater's colour bars: its own)
             menu_mouse_.reset(clip,left,right);return;}
         if(button_letters_for_!=fe_images.size()){button_letters_for_=fe_images.size();button_letters_.clear(); // a button picture's slot -> its name ("A", "R_Bumper" ...)
             for(const auto& [name,image]:fe_images)if(name.starts_with("button_")&&name.ends_with(".Texture"))button_letters_[image.slot]=name.substr(7,name.size()-15);}
@@ -2837,7 +2892,11 @@ public:
                 break;}
             }
             std::cout<<"MENU_MOUSE "<<static_cast<int>(o.act)<<(o.button.empty()?"":" "+o.button)<<" x"<<o.count<<(in?"":" (no pad button for it)")<<(pad_menu?" (pad)":"")<<'\n';
-            if(!in)continue;
+            if(!in||(prompts_only&&o.act!=A::button))continue;
+            if(editor&&!prompts_only&&!replay_editor_.screen->exporting()){ // ==== quick export ==== its popup / help takes the mouse as it is: taps sent as pad presses get lost between the pad's 60 Hz ticks
+                assets::FeScreen* const top=replay_editor_.popup&&replay_editor_.popup->is_open()?static_cast<assets::FeScreen*>(replay_editor_.popup.get()):replay_editor_.help.get();
+                for(int i=0;i<o.count&&top&&top->is_open();++i)if(top->input(*in)&&*in==K::back)top->close();
+                continue;}
             if(!pad_menu){for(int i=0;i<o.count;++i)input(*in);continue;}
             static const std::map<K,WORD> pad{{K::up,XINPUT_GAMEPAD_DPAD_UP},{K::down,XINPUT_GAMEPAD_DPAD_DOWN},{K::left,XINPUT_GAMEPAD_DPAD_LEFT},
                 {K::right,XINPUT_GAMEPAD_DPAD_RIGHT},{K::select,XINPUT_GAMEPAD_A},{K::back,XINPUT_GAMEPAD_B},{K::option,XINPUT_GAMEPAD_X},
@@ -2876,12 +2935,13 @@ public:
     // are the FE input events the crossbar and challenge map states handle.
     void frame(DebugViewer& viewer, WORD buttons, double dt) {
         using assets::FeInput;
+        if(replay_editor_.screen&&replay_editor_.screen->exporting())dt=replay_editor_.screen->export_step(); // ==== quick export ==== the HUD at the video's pace
         log_crossbar_rows(); // ==== pause menu ==== test aid SKATE3_CROSSBAR_ROWS=1
         if(update_custom_fonts())upload(viewer); // ==== Custom Font ==== a new font's atlases into the UI texture table
         if(update_hud_style())upload(viewer); // ==== HUD Style ==== another game's HUD (its textures into the UI table)
         if(update_hud_edge())upload(viewer); // ==== 16:9 HUD Area ==== switched: the HUD screens built again
         update_mod_icons(viewer); // ==== mods list ==== the entries' icons (uploads when new ones were made)
-        if(!deferred_.empty()){auto run=std::move(deferred_);deferred_.clear();for(auto& f:run)f();}
+        run_deferred();
         if(party_setup_)for(const auto& line:std::exchange(party_setup_->events,{}))std::cout<<"PARTY_PLAY "<<line<<'\n'; // ==== Party Play setup ====
         if(park_popup_elapsed_&&park_popup_&&pause_fe->current_screen()==park_popup_.get()){ // PopupWait::elapsed (the owner closes it)
             park_popup_wait_ms_-=dt*1000.0;
@@ -3052,7 +3112,7 @@ public:
         if(hud_objective&&!hud_off&&!editor_hud&&!loading_outro){hud_objective->update(dt);hud_objective->render(pause_vertices,pause_batches);} // original bottom-right challenge objective card
         if(hud_distance&&!hud_off&&!editor_hud&&!loading_outro){hud_distance->update(dt);hud_distance->render(pause_vertices,pause_batches);} // original distance meter movie
         if(hud_timer_&&!hud_off&&!loading_outro){hud_timer_->update(dt);hud_timer_->render(pause_vertices,pause_batches);} // original challenge timer movie
-        if(rec_dot_&&rec_time_&&!loading_outro){ // ==== demo files v2 ==== the recording marker (over menus too: the recording goes on)
+        if(rec_dot_&&rec_time_&&!loading_outro&&!(replay_editor_.screen&&replay_editor_.screen->exporting())){ // ==== demo files v2 ==== the recording marker (over menus too: the recording goes on; not in a Quick Export)
             rec_dot_->update(dt);rec_dot_->render(pause_vertices,pause_batches);rec_time_->update(dt);rec_time_->render(pause_vertices,pause_batches);}
         if(hud_leaderboard_&&!hud_off&&!loading_outro){hud_leaderboard_->update(dt);hud_leaderboard_->render(pause_vertices,pause_batches);} // ==== Party Play ==== leaderboard
         if(contest_leaderboard_&&!hud_off&&!editor_hud&&!loading_outro){contest_leaderboard_->update(dt);contest_leaderboard_->render(pause_vertices,pause_batches);} // ==== career story ==== the standings box
@@ -3320,6 +3380,7 @@ public:
             if (!photo_label.empty()) draw_hud_label(photo_label, 22.f, options_ && options_->fps_counter() ? 54.f : 18.f, 24.f, true);
         }
         if(controller_only_){pause_vertices.clear();pause_batches.clear();draw_controller_cam();} // ==== controller cam ==== a video with no HUD
+        quick_export_picture(viewer,hud_vertices,hud_batches,editor_hud); // ==== quick export ====
         viewer.set_ui_frame(pause_vertices,pause_batches);
         const auto& fe_blur=pause_fe->blur();
         render::ScreenBlur screen_blur;
@@ -3480,6 +3541,9 @@ private:
             const auto* histogram=english.find("data/fe/languages/english/LANGUAGE_English_HISTOGRAM.BIN");
             if(global&&histogram){dlc_strings.push_back(std::make_shared<assets::AptLocalization>(assets::AptLocalization::parse(english.read(*global),english.read(*histogram))));
                 std::cout<<"SKATE1 English strings from "<<english.path().string()<<" (last fallback)\n";}
+            // ==== walk-in doors ==== the prompts and questions of its walk-in teleporters (ID_TELEPORTER_...) are in its in-game file
+            if(const auto* in_game=english.find("data/fe/languages/english/LANGUAGE_English_InGame.BIN");in_game&&histogram)
+                dlc_strings.push_back(std::make_shared<assets::AptLocalization>(assets::AptLocalization::parse(english.read(*in_game),english.read(*histogram))));
         }catch(const std::exception& e){std::cerr<<"Skate 1 strings unavailable: "<<e.what()<<'\n';}
         for(std::size_t k=dlc_strings.size();k-->1;)dlc_strings[k-1]->set_fallback(dlc_strings[k]);
         if(!dlc_strings.empty())localization->set_fallback(dlc_strings.front());
@@ -3817,6 +3881,7 @@ private:
                 {"MusicPlayer","source/screens/musicplayer/musicplayertest"},{"Extras","source/screens/main/extras"},
                 {"SkateProfileOffline","source/screens/profile/offline_skateProfile"},{"MyCareerTeam","source/screens/TeamSkater_Selection/team_management"},
                 {"ReplayEditor",replay_movie},{"EnterSkatePark","source/screens/skatepark/parksetup"},
+                {"SkateFeed","source/screens/main/webkit"}, // ==== skate.Feed ==== the retail web page's frame, our notes in it
                 {"PlayerList","source/screens/online/friends"}}){ // ==== online ==== the Player List (FE state 57's movie)
             const auto context=load_movie(movie);
             if(!context){std::cerr<<"Missing FE movie "<<movie<<" ("<<row<<")\n";continue;}
@@ -3839,6 +3904,16 @@ private:
                     screen=std::move(profile);
                 }
                 else if(name=="Extras"){auto extras=std::make_unique<assets::ExtrasScreen>(context);extras_=extras.get();screen=std::move(extras);}
+                else if(name=="SkateFeed"){auto feed=std::make_unique<SkateFeedScreen>(context);skate_feed_=feed.get(); // ==== skate.Feed ====
+                    feed->paint=[this](std::vector<render::UiVertex>& v,std::vector<render::UiBatch>& b){
+                        const auto* font=fe_font("Futura Std Medium"); // (==== Custom Font ==== the player's first)
+                        if(!font)return;
+                        CeListKit kit(v,b,*font,ui_width());
+                        skate_feed_->page.render(kit,[this](std::string_view letter){return button_picture(letter);});
+                        const auto back=skate_feed_->page.back_box(); // ==== mouse ==== a click on "B Back"
+                        const auto picture=button_picture("B");
+                        note_host_drawn("skatefeed.mButton0",1,back[0],back[1],back[2],back[3],picture?picture->first.slot:0u);};
+                    screen=std::move(feed);}
                 else if(name=="MyCareerTeam"){auto team=std::make_unique<assets::TeamManagementScreen>(context);team_=team.get();screen=std::move(team);}
                 else if(name=="ReplayEditor"){auto editor=std::make_unique<replay::EditorScreen>(context,replay_editor_.model,skate_create);replay_editor_.screen=editor.get();screen=std::move(editor);}
                 else screen=std::make_unique<assets::RetailScreen>(context,row,std::vector<std::string>{});
@@ -6244,7 +6319,9 @@ private:
     bool catalog_is_park_=false;                          // the dropper catalogue holds the park worlds' (terrain + DMO) items
     bool lt_down=false,rt_down=false;                     // the triggers as the editor last saw them (LT 10 / 54, RT 7 / 51)
     std::vector<std::function<void()>> deferred_;         // run at the next frame (a popup chained from another popup's choice)
+    void run_deferred(){if(deferred_.empty())return;auto run=std::move(deferred_);deferred_.clear();for(auto& f:run)f();}
     int park_popups_queued_=0;                            // show_park_popup calls whose popup has not opened yet (open_object_dropper waits)
+    bool park_popup_from_play_=false;                     // the popup up was asked in play: its close goes back to play
     double park_popup_wait_ms_=-1.0;                      // PopupWait::after_ms left while the popup is shown
     std::function<void()> park_popup_elapsed_;            // PopupWait::elapsed (cleared when the popup is chosen / cancelled)
     std::unique_ptr<assets::ImportSkaterScreen> import_skater_;
@@ -6687,6 +6764,7 @@ private:
     // ==== retail arrows ==== the retail option rows' arrow bitmaps (mArrowleft / mArrowright) and their glow, for the settings grids
     std::optional<assets::AptTextureBinding> retail_arrow_left_, retail_arrow_right_, retail_arrow_glow_;
     std::unique_ptr<assets::TextEntryPopup> mods_entry_;
+    SkateFeedScreen* skate_feed_=nullptr; // ==== skate.Feed ====
     std::unique_ptr<assets::TextEntryPopup> cas_hex_entry_; // ==== hex colours ==== Edit Skater's typed colour code
     assets::GameSettings settings_;
     bool trace_screens_=false,goofy_=false;
