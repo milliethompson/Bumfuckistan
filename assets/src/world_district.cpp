@@ -4,6 +4,7 @@
 // vendor/university/.../prepare_hawaiian_dream.py, retail_lightmap_uv.py, retail_grind_splines.py, skate3_streams.py,
 // vendor/utt/mdl_parser/parser.py. The SHA-256 and float-repr helpers are the ones park_models.cpp uses.
 #include "skate3/assets/world_district.hpp"
+#include "skate3/assets/hd_textures.hpp"
 #include "skate3/assets/skate1_world.hpp"
 #include "skate3/assets/skate_it_world.hpp"
 #include "skate3/io/long_path.hpp"
@@ -1060,7 +1061,7 @@ static District load_district_impl(WorldArchive* world, const std::filesystem::p
             const Rx2Arena arena = parse_rx2(data, {}, layout);
             for (std::size_t ti = 0; ti < arena.textures.size(); ++ti) {
                 const auto& t = arena.textures[ti];
-                auto g = std::make_shared<GpuTexture>(extract_xenos_texture(data, t));
+                auto g = hd::best(extract_xenos_texture(data, t));
                 if (options.flip_rows) flip_texture_rows(*g);
                 r.dims.push_back({t.width, t.dimension == 3 ? t.height * 6 : t.height, t.dimension});
                 r.textures.emplace_back(converter_texture_name(data, rec.asset_id, ti), std::move(g));
@@ -1285,13 +1286,7 @@ static District load_district_impl(WorldArchive* world, const std::filesystem::p
         if (name.empty() && !guid) return 0;
         if (const auto it = texture_id.find(name); it != texture_id.end()) return it->second;
         if (name == "__video_screen") { // ==== skate it world ==== the renderer refills it each frame (vk_renderer.cpp record_video_screen)
-            SkateTexture t;
-            t.name = name;
-            t.width = 640; // the jumbotron's EFB copy size (RECOVERED)
-            t.height = 480;
-            t.rgba.assign(640u * 480u * 4u, 0);
-            map.textures.push_back(std::move(t));
-            return texture_id[name] = static_cast<std::uint32_t>(map.textures.size());
+            return texture_id[name] = video_screen_texture(map, 640, 480); // the jumbotron's EFB copy size (RECOVERED)
         }
         if (const auto g = guid ? guid_name.find(guid) : guid_name.end(); g != guid_name.end()) // by the material's texture reference
             if (const auto it = texture_id.find(g->second); it != texture_id.end()) return it->second;
@@ -1588,6 +1583,7 @@ District load_skate1_district(const std::filesystem::path& data_dir, const Distr
                 m.retail->render_flags = (m.retail->render_flags & ~3u) | 2u;
                 ++decals;
             }
+            if (rule->second.effect == "diffusevideo") show_skate1_video_screen(district.map, m); // ==== video screens ====
             m.retail_definition = retail_bytes(*m.retail);
         }
         std::string note = "Skate 1 material rules (db/skater.vlt, big/render.big effects): " + std::to_string(scrolling) + " scrolling, " +
@@ -1816,7 +1812,7 @@ static SkateMap world_model_map(const ModelOut& mesh, const std::vector<std::uin
     std::unordered_map<std::uint64_t, std::uint32_t> by_guid;
     for (const auto& tx : set.textures) {
         std::shared_ptr<GpuTexture> g;
-        try { g = std::make_shared<GpuTexture>(extract_xenos_texture(texture_bytes, tx)); } catch (const std::exception&) { continue; }
+        try { g = hd::best(extract_xenos_texture(texture_bytes, tx)); } catch (const std::exception&) { continue; }
         flip_texture_rows(*g);
         SkateTexture t;
         t.name = lower(tx.name.ends_with(".Texture") ? tx.name.substr(0, tx.name.size() - 8) : tx.name);
@@ -1948,7 +1944,7 @@ WorldSky build_world_sky(const std::string& model_name, const std::vector<std::u
     const char* channels[2] = {"diffuse", "specular"};
     for (int k = 0; k < 2; ++k) {
         const Rx2Texture& tx = texture_of(channels[k]);
-        auto g = std::make_shared<GpuTexture>(extract_xenos_texture(texture_bytes, tx));
+        auto g = hd::best(extract_xenos_texture(texture_bytes, tx));
         flip_texture_rows(*g);
         SkateTexture& out = sky.textures[k];
         out.name = "__sky_" + lower(sky.texture_set) + (k ? ".sun" : "");
@@ -1962,7 +1958,7 @@ WorldSky build_world_sky(const std::string& model_name, const std::vector<std::u
     // DIST_skybox), but Skate 3's sky program does not read it: only a Skate 2 sky takes it (see the header).
     if (skate2 && material.texture_refs.contains("detail")) {
         const Rx2Texture& tx = texture_of("detail");
-        auto g = std::make_shared<GpuTexture>(extract_xenos_texture(texture_bytes, tx));
+        auto g = hd::best(extract_xenos_texture(texture_bytes, tx));
         flip_texture_rows(*g);
         SkateTexture out;
         out.name = "__sky_" + lower(sky.texture_set) + ".detail";

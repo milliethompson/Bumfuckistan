@@ -257,6 +257,13 @@ if(MSVC)
   target_compile_options(skate3_board_wheel_spin_tests PRIVATE /W4 /WX /permissive-)
 endif()
 add_test(NAME board_wheel_spin COMMAND skate3_board_wheel_spin_tests)
+# ==== mirrored world ==== (mirror_world.hpp) the turned picture against a reflected world, the mirrored skater, the pad and the saved switch
+add_executable(skate3_mirror_world_tests mirror_world_tests.cpp)
+target_link_libraries(skate3_mirror_world_tests PRIVATE skate3_assets skate3_render_scene skate3_anim_input)
+if(MSVC)
+  target_compile_options(skate3_mirror_world_tests PRIVATE /W4 /WX /permissive-)
+endif()
+add_test(NAME mirror_world COMMAND skate3_mirror_world_tests)
 # The Discord status (discord_presence.hpp): its JSON and the client against a stand-in Discord on a private pipe.
 add_executable(skate3_discord_presence_tests discord_presence_tests.cpp)
 target_compile_definitions(skate3_discord_presence_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -337,6 +344,12 @@ add_executable(skate3_puppet_board_tests puppet_board_tests.cpp)
 target_link_libraries(skate3_puppet_board_tests PRIVATE skate3_assets)
 if(_cas_bank_data AND EXISTS "${_cas_bank_data}/content/marquee.big")
   add_test(NAME puppet_board COMMAND skate3_puppet_board_tests "${_cas_bank_data}" "${CMAKE_SOURCE_DIR}")
+endif()
+# ==== item textures ==== a picture on every part of the default skater (cas_live_skater.hpp textured_material)
+add_executable(skate3_item_texture_skater_tests item_texture_skater_tests.cpp)
+target_link_libraries(skate3_item_texture_skater_tests PRIVATE skate3_assets)
+if(_cas_bank_data)
+  add_test(NAME item_texture_skater COMMAND skate3_item_texture_skater_tests "${_cas_bank_data}" "${CMAKE_SOURCE_DIR}")
 endif()
 # ==== waists ==== Skate 1's / Skate 2's trousers under every kind of top (SKATE1_DATA / SKATE2_DATA; skipped without them)
 add_executable(skate3_waist_fit_tests waist_fit_tests.cpp)
@@ -682,6 +695,14 @@ if(TARGET skate3_missions)
     target_compile_options(skate3_online_places_tests PRIVATE /bigobj)
   endif()
   add_test(NAME online_places COMMAND skate3_online_places_tests)
+  # ==== walk-in doors ==== Skate 1's, Skate 2's and Skate 3's walk-in teleporters in Free Play; with the player's Skate 1 / 2 their doors
+  add_executable(skate3_old_city_doors_tests old_city_doors_tests.cpp)
+  target_link_libraries(skate3_old_city_doors_tests PRIVATE skate3_missions skate3_assets skate3_debug_viewer Xinput9_1_0)
+  target_compile_definitions(skate3_old_city_doors_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  if(MSVC)
+    target_compile_options(skate3_old_city_doors_tests PRIVATE /bigobj)
+  endif()
+  add_test(NAME old_city_doors COMMAND skate3_old_city_doors_tests)
   if(SKATE3_GAME_DATA_DIR AND EXISTS "${SKATE3_GAME_DATA_DIR}/big/db.big")
     add_test(NAME online_places_retail COMMAND skate3_online_places_tests "${SKATE3_GAME_DATA_DIR}")
     add_test(NAME challenge_db_retail COMMAND skate3_challenge_db_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
@@ -957,6 +978,8 @@ add_custom_command(TARGET skate3_deck_viewer POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_directory "${PROJECT_SOURCE_DIR}/modding/data/glow-paint"
           "$<TARGET_FILE_DIR:skate3_deck_viewer>/mods/graphics-overhaul/glow-paint")
 # Its shipped presets and their skies (modding/data/graphics-overhaul): mods/graphics-overhaul/looks, the same fallback.
+# The folder is made anew: a preset renamed or removed since the last build would stay beside its new file.
 add_custom_command(TARGET skate3_deck_viewer POST_BUILD
+  COMMAND "${CMAKE_COMMAND}" -E rm -rf "$<TARGET_FILE_DIR:skate3_deck_viewer>/mods/graphics-overhaul/looks"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory "${PROJECT_SOURCE_DIR}/modding/data/graphics-overhaul"
           "$<TARGET_FILE_DIR:skate3_deck_viewer>/mods/graphics-overhaul/looks")

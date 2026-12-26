@@ -107,6 +107,7 @@ void append_skater(VisualMapData& out, const assets::SkaterModel& skater, std::u
         else if (source.name == "Retail_SkateTruck") material.flags |= visual_material_flags::board_truck;
         else if (source.name == "Retail_SkateWheel") material.flags |= visual_material_flags::board_wheel;
         if (source.native_frame) material.flags |= visual_material_flags::native_frame;
+        if (source.mirrored_frame) material.flags |= visual_material_flags::mirrored_frame;
         if (source.blend_depth_write) material.flags |= visual_material_flags::blend_depth_write;
         if (source.host_pbr) material.flags |= visual_material_flags::host_pbr;
         if (source.hair_passes) {
@@ -226,8 +227,10 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
             v.decal = m.host_skate_it_water;
             if (!(v.flags & visual_material_flags::skate2_lightmap)) v.reserved[0] = m.host_lightmap_ramp; // (waterfx: the table alone)
         }
-        if (!m.retail && m.textures[0] && m.textures[0] <= map.textures.size() && map.textures[m.textures[0] - 1].name == "__video_screen")
-            v.family = host_family_skate_it_screen;
+        // ==== video screens ==== any game's screen, for the plain path (a program of its own reads the picture itself): map.frag takes the
+        // gain back, and no lightmap: the screen is its own light (Skate 2's arena bakes black there)
+        const bool video_screen = m.textures[0] && m.textures[0] <= map.textures.size() && map.textures[m.textures[0] - 1].name == "__video_screen";
+        if (video_screen) { v.family = host_family_video_screen; v.lightmap = 0; }
         // HOST surface detail (custom maps): set again after the retail bindings below (which have no normal / specular roles here)
         const auto apply_detail = [&] {
             if (!m.host_detail_normal && !m.host_detail_mask && !m.host_detail_height) return;
@@ -293,7 +296,7 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
         if (std::any_of(m.retail->parameters.begin(), m.retail->parameters.end(),
                         [](const auto& parameter) { return parameter.name == "__world_water_horizon"; }))
             v.flags |= visual_material_flags::water_surface | visual_material_flags::water_horizon | visual_material_flags::water_ocean;
-        v.family = m.retail->family;
+        if (!video_screen) v.family = m.retail->family;
         // ==== foliage season ==== what it grows (map.frag host_season)
         if (!(v.flags & (visual_material_flags::dynamic_lit | visual_material_flags::colorize))) {
             std::string_view name;
@@ -1024,10 +1027,11 @@ void attach_actor_instances(VisualModelUpdate& update, const assets::SkaterModel
 
 // ==== live looks ==== The model's part as build_visual_map appends it to a map with `base`'s counts, its lists placed at
 // base.indices instead of inside the map's lists (visual_map.hpp).
-VisualModelUpdate build_visual_model(const VisualModelBase& base, const assets::SkaterModel& skater) {
+VisualModelUpdate build_visual_model(const VisualModelBase& base, const assets::SkaterModel& skater, std::span<const std::uint32_t> look_flags) {
     VisualMapData part; // no map: the lists hold the model's triangles only, every position counts from the lists' start
     part.materials.resize(std::size_t{base.materials} + skater.materials.size() + 1);
     append_skater(part, skater, base.materials, base.textures, base.vertices);
+    for (std::size_t i = 0; i < look_flags.size(); ++i) part.materials.at(base.materials + i + 1).flags |= look_flags[i];
     VisualModelUpdate u;
     u.vertex_first = base.vertices;
     u.material_first = base.materials + 1;

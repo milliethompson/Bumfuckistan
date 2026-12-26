@@ -624,7 +624,8 @@ other game's `createacharacter.big` is read in place (an extracted folder or the
   fitted shoulder line equals the reshaped one ("INFO FITSTEP"), and "INFO ARM" moved by one point on two tops (both fewer). This covers Skate 3's neck flap, the pale patches at the collar,
   the jeans' back pockets through a Skate 2 tee's hem. Skate 1 tops ask for no undershirt (user: "just turn off the undershirt it doesnt need it").
   `add_scalp_layer` (OFF by default; HOST diagnostic `SKATE3_SKATE1_SCALP=1`): Skate 1 drew sparse strand cards over a hairline painted on its heads;
-  Skate 3's head has none, so a band of forehead shows under a Skate 1 cut. NOT SOLVED: every version below drew as dark fragments or slivers across
+  Skate 3's head has none, so a band of forehead shows under a Skate 1 cut (not under a hat since 2026-12-24: "No bare skin in a cap's opening"
+  below). NOT SOLVED: every version below drew as dark fragments or slivers across
   the forehead in the game (hidden-run close-ups, 2026-12-01), worse than the band, so the band stays. The layer is made per hair model from the bare
   `head_mesh`; the head the skater wears (its face sliders, the head variant) is not that, and the layer sits in the strands' shadow. Next: make it
   when the skater is put together (`CasLiveSkater::build`), from the head worn, morphed. The last version:
@@ -1002,6 +1003,26 @@ to the body to get like the skate 1/2 MQ hair to always go under the hat", then 
   front and back (session notes). The picture tool now waits for a shader set to finish compiling before it takes a picture (user:
   "its cause the shader aint compiled"): before, a first run drew the hair flat and faint.
 
+### No bare skin in a cap's opening (HOST, 2026-12-24; user, a picture of Skate 3's trucker cap over Skate 1's messy shaggy from behind:
+"make it not have bold spot")
+
+- Two causes. Skate 1's hat cuts end below the top of a snapback's opening (its own caps sit lower) and ask for a head without the painted
+  scalp. The pros' cuts were pulled into the skull there: the cap's lining crosses the opening up to 2.5 cm inside the head, and the fit took it
+  for the hat's inside.
+- The opening (`fit_hair_under_hat`): the bins of a column between the hat's strap and its crown with none of the hat outside the head, 50 degrees
+  either side of straight back and up to 40 degrees over level. That is a turned cap's too, and not a helmet's gaps at the ears, the forehead in
+  a cap worn backwards or a dent in a felt hat's crown.
+- A pro's cut: within three bins of the opening it keeps 2 mm off the skull, under the crown's outside less 3 mm. Elsewhere the fit is as it was.
+- Skate 1's hat cut (`hat_cut`) is not pressed: in each column of the opening its top four bins (20 degrees) are drawn up along the skull until
+  its edge is two bins past the opening's, as far off the skull as it was but 3 mm inside the crown. The columns next to the opening go with it and
+  fade out over three more. Under a hat without an opening nothing moves.
+- The painted scalp (create_skater.cpp CorrectRostral): under a hat that asks for hat hair a Skate 1 or a pro's cut takes the head with the hairline
+  shadow in the hair's colour, as 18 of Skate 3's 22 men's hat cuts do. Only for the skater as built: the record keeps its own head, so with the hat
+  off it is as before.
+- `foreign_cosmetics_build_version` 6: a saved skater, setup or teammate wearing another game's item is built once more.
+- Known: on some pros' caps (Koston, Kalis, Marc Johnson, Ryan Smith), Skate 1's billed beanie and the corners of its adjustable cap the head itself
+  pokes through the cloth. Those spots are now hair-coloured instead of skin, not gone.
+
 ## The Hair colour on a marquee cut (HOST, 2026-12-21; user: "make it so the hair on marquee can be recoloured")
 
 - Before: a marquee cut's material is the game's plain hair program (marquee_hair -> default_hair, 35 cuts; six of them its ROPA twin).
@@ -1163,7 +1184,7 @@ apply_host_overlay always applies them (the save has no own one to match), in th
 another order kept him twice. Its setups carry them; teammates (cac_slot 1 to 4) have no host lines, so they do not get the two rows.
 Playing in an older build loses nothing, Finish there drops them.
 
-**Edit Skater.** Body Mods options 133 / 134 -> menus 41 (135..139) / 42 (140..143) -> the body tattoos' categories and list -> adjust menu 43.
+**Edit Skater.** Body Mods options 136 / 137 -> menus 42 (138..142) / 43 (143..146) -> the body tattoos' categories and list -> adjust menu 44.
 - Per tick: LB / RB .01 rad, left stick size x e^.016, right stick .6 mm. Y = upright on the spot in its default size. A and B go
   back to the list (B says Back: the tattoo stays on, the next pick is another one).
 - Clothes: a face place takes off hat, glasses and a mask over the whole head (a prop); a hand place the top (a long sleeve covers the wrist;
@@ -1565,3 +1586,46 @@ faster than a skater could be built: the row and its name moved with every press
 **Not done:** an item is not read ahead of time, so on a busy disk it still shows late (and quick presses pass items that never show); only
 nothing waits for it any more. The swap itself
 (13 to 25 ms on the game thread, "Item switch frame" above) is unchanged. The disc image is read through one handle, one read at a time.
+
+## Item textures (HOST, 2026-12-23; user: "make it so i can drop any custom texture on any item just use the UV map for placement")
+
+- `cac::item_texture_slot` (27, one of the host colour slots, so it is saved, undone and swapped as they are) lists item = picture
+  (`item_texture.hpp`, 64 at most): `model:material=picture` over the whole UV square (as builds up to
+  playtest 148180 wrote) or `model:material:turn,size,right,up=picture` placed. An entry holds for every wear style of the item (`same_item`) and for a T-shirt worn as an undershirt.
+  It stays with the item through a gender switch (`keep_board`). It also holds for the part the game wears in the item's place
+  (`same_textured_item`): the worn twin of a shoe or wheel (`game_twin`, going into the game) and a haircut's cut under a hat.
+- Which item a drop goes on (`texture_target`): the list's highlighted one, on Remove Item the one worn there. A drag from Explorer moves no
+  cursor in the game's window, so `CustomLogoDrop` keeps the drop's point as the menu's pointer for 0.25 s before the file is taken: the
+  highlight goes to the thumbnail it was dropped on, as under the mouse.
+- `record_profile_text` writes one line for each worn part: `stamp_png\tTexture_<slot>\t<material>\t<turn>\t<size>\t<right>\t<up>\t1\t<picture>\t<revision>`,
+  or `<width>\t<height>\t0\t0\t0` in those five cells for one over the whole item. Every receiver takes only single numbers and one digit
+  there (`online::checked_profile_text`) and drops the line otherwise. Older builds show the item plain for a placed one;
+  playtest 148180 too, except one turned past a radian at size 1 or more, which it stretches over the whole item.
+  A build that does not know it takes it for a stamp of a slot there is none of; its picture is sent online as every stamp_png line's is.
+  The reader drops it when the slot's part has another material (a receiver without Skate 1 draws a substitute there). The list itself is
+  not in the text (SKATE3_LOOK_TEXT).
+- `CasLiveSkater::textured_material` paints the picture over the part's diffuse map (kind 5; a PBR pack item's base colour, kind 12). The
+  sheet `load_local_cas_graphic` gives is fitted with a clear border, so the picture's own size tells where in it the picture lies.
+- The cloth, hair and alpha programs square the map and multiply it by i_modulateColor1, and read its alpha as gloss (cloth): the alpha stays the
+  item's, and the item's colour is painted into the map (its square root; a whole-item tint as it is) so it colours only what the
+  picture leaves clear. The bank's first tone is then white (`bank_tint`).
+- Hair (cac_hair): colour = (light * i_modulateColor1 + strand highlight * i_modulateColor2) * map squared, so the colour painted into the
+  map would dim the highlight too, most of what dark hair shows: `bank_tint` divides the second tone by the first. `item_texture_frame`
+  aims at 80 % of a cut's height; at half of it the front is the face and the nearest hair the back of the cut (so on 74 of 76 cuts).
+- A GIF or MP4 plays as the moving grip does (`CasVideoPainter`, the last 16 kept). A moving deck texture goes on playing under a still
+  grip; under a moving grip it is its first frame.
+- On top of the item's texture, not instead of it (2026-12-24; user: "why does it just swap the texture ... move it around the exisiting
+  texture"). A drop or a pick starts it on the item's front at half the item's size and opens Adjust Graphic at once (a list item not
+  worn is put on first; no popup): right stick moves, left stick up / down sizes, LB / RB turn, A keeps, B Change Graphic (Custom Logos),
+  Y Reset, X whole item / placed. Edit Clothing and Hair: Custom Texture, or Adjust + Remove Custom Texture; with more than nine rows
+  Colour Code goes first, then the colour presets row.
+- `item_texture_frame` finds the front middle on the UV map from the item's mesh (the surface seen from the front; a deck from below; one
+  leg / one shoe) and which way right and up run there, so the sticks move the picture as seen; `place_item_texture` paints it (mip chain
+  from `grip_picture`). The map is enlarged to 2048 (1024 for the board, for a moving picture and while the sticks move it,
+  `FeState::grip_still`); a move repaints the shown map in place (`CasLiveSkater::retinted`), no rebuild.
+- A move is one step a tick and paints the picture alone: `placed_under` keeps the item's map without it (one per map size), and
+  `patch_character_maps` knows where every part's base map is (`character_maps`; before 2026-12-24 the deck's only, so each step on any
+  other item rebuilt the skater, user: "why does it stutter when moving it"). Intel UHD 770, 1280x720, a tee: a frame with a step
+  35.6 -> 16.4 ms, one without 15.4; the painting itself about 0.6 ms (7 ms for the first step and for the sharp map after it).
+- Limits: it lies on the UV map, so a seam cuts it and it goes on wherever the map goes on; one leg / one shoe gets it,
+  both where they share the map.
