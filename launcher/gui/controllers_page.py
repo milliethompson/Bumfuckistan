@@ -25,10 +25,7 @@ from .ui_scale import SKIP, scale_of
 
 EDITABLE_HANDLERS = (Handler.null, Handler.keyboard, Handler.ds3, Handler.ds4, Handler.dualsense, Handler.xinput, Handler.mm)
 HAS_RUMBLE = (Handler.ds3, Handler.ds4, Handler.dualsense, Handler.xinput)
-HAS_RGB = (Handler.ds4, Handler.dualsense)
-HAS_PLAYER_LED = (Handler.ds3, Handler.dualsense)
-HAS_BATTERY = (Handler.ds3, Handler.ds4, Handler.dualsense)
-NARROW = 840  # a page narrower than this (px) has no room for the wide layout even at the smallest scale
+NARROW = 940  # a page narrower than this (px) has no room for the wide layout even at the smallest scale
 HELP = "Click and press the input(s) on the pad (hold several for a combo); Shift+click adds an alternative; right-click clears."
 
 
@@ -612,7 +609,7 @@ class ControllersPage(QWidget):
         self.game_line.setWordWrap(True)  # a long held-buttons line never holds the page wider than the launcher
         preview_grid.addWidget(self.game_line, 1, 0)
         middle.addWidget(preview_box, 1)
-        # under the preview: Vibration / LEDs, or the keyboard's Mouse / Stick Interpolation
+        # under the preview: Vibration, or the keyboard's Mouse / Stick Interpolation
         options = QHBoxLayout()
         options.setSpacing(6)
         self.vibration_box, g = self._group("Vibration")
@@ -623,30 +620,6 @@ class ControllersPage(QWidget):
         self._int_field(g, 2, "Threshold", "vibration_threshold", 255, "Vibration Threshold: a small-motor value at or above it turns the motor on.")
         self._check_field(g, 3, 0, "switch_vibration_motors", "Switch motors", "Switch Vibration Motors.")
         g.setRowStretch(4, 1)
-        self.led_box, g = self._group("")
-        self.led_box.setProperty("inline", "head")
-        head = QHBoxLayout()  # the title and the battery readout share one line
-        head.setSpacing(6)
-        title = QLabel("Battery and LED")
-        title.setObjectName("cardTitle")
-        head.addWidget(title)
-        head.addStretch(1)
-        head.addWidget(QLabel("Battery"))
-        self.battery_label = QLabel("-")
-        head.addWidget(self.battery_label)
-        g.addLayout(head, 0, 0, 1, 3)
-        for i, (name, attr) in enumerate((("R", "color_r"), ("G", "color_g"), ("B", "color_b"))):
-            self._int_field(g, 1 + i, name, attr, 255, "Lightbar colour (Color Value R / G / B).")
-        self.led_swatch = QLabel()
-        self.led_swatch.setFixedWidth(18)  # as high as the three rows beside it
-        g.addWidget(self.led_swatch, 1, 2, 3, 1)
-        sub = QGridLayout()
-        sub.setContentsMargins(0, 0, 0, 0)
-        g.addLayout(sub, 4, 0, 1, 3)
-        self.led_battery = self._check_field(sub, 0, 0, "led_battery_indicator", "Battery", "Use the lightbar as a battery indicator.")
-        self.led_blink = self._check_field(sub, 0, 1, "led_low_battery_blink", "Blink", "Blink the lightbar when the battery is below 20%.")
-        self.player_led = self._check_field(sub, 0, 2, "player_led_enabled", "Player LED", "Light the player number LEDs.")
-        g.setRowStretch(5, 1)
         self.mouse_box, g = self._group("Mouse")
         g.addWidget(QLabel("Movement"), 0, 0)
         self.mouse_mode = QComboBox()
@@ -669,7 +642,7 @@ class ControllersPage(QWidget):
         g.addWidget(QLabel("Right"), 1, 0)
         self._hundredths_field(g, 1, 1, "r_stick_lerp_factor", 100, 5, "Right Stick Lerp Factor.")
         g.setRowStretch(2, 1)
-        for box in (self.vibration_box, self.led_box, self.mouse_box, self.lerp_box):
+        for box in (self.vibration_box, self.mouse_box, self.lerp_box):
             options.addWidget(box, 1)
         options.setContentsMargins(0, 0, 0, 0)
         self._options = QWidget()  # under the preview, or across the whole page when it is narrow
@@ -1001,15 +974,10 @@ class ControllersPage(QWidget):
         keyboard = p.handler is Handler.keyboard
         on = p.handler is not Handler.null
         h = e.native_handler()
-        for box in (self.vibration_box, self.led_box):
-            box.setVisible(not keyboard)
+        self.vibration_box.setVisible(not keyboard)
         for box in (self.mouse_box, self.lerp_box):
             box.setVisible(keyboard)
         self.vibration_box.setEnabled(on and h in HAS_RUMBLE)
-        rgb = on and h in HAS_RGB
-        for w in (self.led_battery, self.led_blink):
-            w.setEnabled(rgb)
-        self.player_led.setEnabled(on and h in HAS_PLAYER_LED)
         self.ui.controlsScroll.widget().setEnabled(on)
         for refresh in self._refreshers:
             refresh()
@@ -1094,13 +1062,6 @@ class ControllersPage(QWidget):
         if self.game_line.text() != line:
             self.game_line.setText(line)
         self.preview.update()
-        c = e.current().config
-        swatch = f"background: rgb({c.color_r}, {c.color_g}, {c.color_b}); border-radius: 4px;" if self.led_battery.isEnabled() else "background: #2b3338; border-radius: 4px;"
-        if self.led_swatch.styleSheet() != swatch:
-            self.led_swatch.setStyleSheet(swatch)
-        detail = e.device_detail(e.current().device)
-        battery = detail[detail.find("battery ") + 8:].rstrip("%") if "battery " in detail else ""
-        self.battery_label.setText(f"{battery}%" if battery else ("-" if e.native_handler() in HAS_BATTERY else "n/a"))
         status = e.status
         if self.ui.statusLabel.text() != status:
             self.ui.statusLabel.setText(status)

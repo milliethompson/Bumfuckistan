@@ -20,7 +20,3 @@ QListWidget#settingsCategories::item { padding: 6px 11px; border: 1px solid tran
 QListWidget#settingsCategories::item:hover { color: #f4f5f6; }
 QListWidget#settingsCategories::item:selected { background: #452c17; color: #ff8f33; }
 QListWidget#settingsCategories::item:selected:focus { border-color: #ff8f33; }
-/* the update prompt (gui/update_dialog.py) */
-QDialog QLabel#updateHead { font-family: "Segoe UI Semibold"; font-size: 15pt; }
-QDialog QLabel#updateDetail { color: #a6b0b6; }
-QTextBrowser#releaseNotes { background: #1f262a; border-color: transparent; border-radius: 10px; padding: 6px 8px; }

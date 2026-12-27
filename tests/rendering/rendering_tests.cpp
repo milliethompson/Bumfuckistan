@@ -899,11 +899,12 @@ void test_blend_sort_matches_comparison() {
     constexpr float skater = 4.f;
     const auto part = [&](std::size_t i) {
         const auto& t = tris[i];
-        return t.additive ? 4 : t.pulled ? 0 : t.depth_write ? 1 : depth(i) + t.reach < skater ? 3 : 2;
+        const bool front = depth(i) + t.reach < skater;
+        return t.additive ? 5 : t.pulled ? 0 : t.depth_write ? (front ? 3 : 1) : front ? 4 : 2;
     };
     std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return part(a) != part(b) ? part(a) < part(b) : depth(a) > depth(b); });
     std::vector<std::uint32_t> expected;
-    std::array<std::size_t, 5> ends{};
+    std::array<std::size_t, 6> ends{};
     for (const auto i : order) {
         expected.insert(expected.end(), tris[i].indices.begin(), tris[i].indices.end());
         for (auto k = static_cast<std::size_t>(part(i)); k < ends.size(); ++k) ends[k] += 3;
@@ -911,8 +912,9 @@ void test_blend_sort_matches_comparison() {
     BlendParts parts;
     const auto out = sort_blend_triangles(tris, vp, &parts, skater);
     require(out == expected, "The radix order of the blended triangles is the comparison sort's");
-    require(parts.pulled == ends[0] && parts.writers == ends[1] && parts.behind == ends[2] && parts.plain == ends[3], "and its boundaries are the same");
-    require(ends[0] > 0 && ends[1] > ends[0] && ends[2] > ends[1] && ends[3] > ends[2] && ends[4] > ends[3], "(every part has triangles)");
+    require(parts.pulled == ends[0] && parts.writers == ends[1] && parts.behind == ends[2] && parts.front_writers == ends[3] && parts.plain == ends[4],
+            "and its boundaries are the same");
+    require(ends[0] > 0 && ends[1] > ends[0] && ends[2] > ends[1] && ends[3] > ends[2] && ends[4] > ends[3] && ends[5] > ends[4], "(every part has triangles)");
     require(sort_blend_triangles({}, vp, &parts).empty() && parts.pulled == 0 && parts.plain == 0, "An empty list sorts to an empty list");
 }
 
@@ -940,6 +942,10 @@ void test_glow_cards_drawn_last() {
     tris[0].depth_write = tris[4].depth_write = true; // z 5 and z 1
     const auto led = sort_blend_triangles(tris, vp, &parts);
     require(parts.writers == 6 && parts.plain == 9 && led[0] == 0 && led[3] == 3 * 4 && led[6] == 3 * 2, "The depth writers first, then the plain blend");
+    // (a skater at 7 m: the tyre reaches past them, the pane at 1 m draws after their hair's soft edges, which its depth would hide)
+    const auto split = sort_blend_triangles(tris, vp, &parts, 7.f);
+    require(parts.writers == 3 && parts.behind == 6 && parts.front_writers == 9 && parts.plain == 9 && split[6] == 3 * 4,
+            "A depth writer in front of the skater comes after the blends behind");
     assets::SkateMap map;
     map.materials.resize(2);
     map.materials[0].retail.emplace().shader = "godray.spotlight";
@@ -984,6 +990,11 @@ void test_incandescent_keeps_own_light() {
     const auto cut_data=build_visual_map(cut);
     for(std::size_t i=0;i<3;++i)require(cut_data.materials[i+1].alpha_mode==cut_modes[i]&&cut_data.materials[i+1].alpha_cutoff==.5f&&
                                         (cut_data.materials[i+1].flags&visual_material_flags::host_emissive),"A lit sign keeps its alpha");
+    // Skate 3's see-through sign writes depth behind its cutoff; one that only adds light (Skate 1's and 2's) never, or it lost its faint glow
+    cut.materials[1].skate2_blend_depth=true;
+    require(build_visual_map(cut).materials[2].flags&visual_material_flags::blend_depth_write,"A blended sign writes depth");
+    cut.materials[1].skate2_additive=true;
+    require(!(build_visual_map(cut).materials[2].flags&visual_material_flags::blend_depth_write),"An additive sign writes none");
     // the glow cards (Skate 2's lantern flares, the light shafts): read with no alpha, drawn blended on their own families
     assets::SkateMap cards;cards.materials.resize(3);
     const char* card_shaders[]={"glare.default","godray.spotlight","incandescent.default"};

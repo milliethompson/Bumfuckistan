@@ -395,7 +395,8 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
         if (m.retail->parameter("__skate1_sky")) out.skate1_programs = true;
         if (m.retail->parameter("__skate2_sky")) out.skate2_programs = true;
         if (m.skate2_zbias) v.flags |= visual_material_flags::skate2_decal;
-        if (m.skate2_blend_depth) v.flags |= visual_material_flags::blend_depth_write;
+        // (never a sign that only adds light: Skate 1's and 2's pass Skate 3's rule for see-through signs before their own)
+        if (m.skate2_blend_depth && !m.skate2_additive) v.flags |= visual_material_flags::blend_depth_write;
         if (m.skate2_culls_back) v.flags |= visual_material_flags::culls_back;
         // Only complete height = 6 x width strips become cubes; a legacy single
         // face is never repeated into a fake cube. Shared cubes are bound once.
@@ -743,15 +744,15 @@ std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle> t
     thread_local std::vector<std::uint8_t> classes;
     const std::size_t n = triangles.size();
     keys.resize(n); scratch.resize(n); classes.resize(n);
-    std::array<std::size_t, 5> in_class{};
+    std::array<std::size_t, 6> in_class{};
     for (std::size_t i = 0; i < n; ++i) {
         const BlendTriangle& t = triangles[i];
         float w = vp[3] * t.centre.x + vp[7] * t.centre.y + vp[11] * t.centre.z + vp[15]; // clip-space w of the centre (column-major, row 3)
         if (w == 0.f) w = 0.f; // (-0 and +0 are one depth)
         const std::uint32_t bits = std::bit_cast<std::uint32_t>(w);
         keys[i] = {~(bits ^ ((bits >> 31) ? 0xFFFFFFFFu : 0x80000000u)), static_cast<std::uint32_t>(i)}; // ascending key = descending w
-        ++in_class[classes[i] = t.additive ? std::uint8_t{4} : t.pulled ? std::uint8_t{0} : t.depth_write ? std::uint8_t{1}
-                                : w + t.reach < skater_w ? std::uint8_t{3} : std::uint8_t{2}];
+        const int front = w + t.reach < skater_w ? 2 : 0;
+        ++in_class[classes[i] = static_cast<std::uint8_t>(t.additive ? 5 : t.pulled ? 0 : (t.depth_write ? 1 : 2) + front)];
     }
     for (unsigned shift = 0; shift < 32; shift += 11) { // 11 + 11 + 10 bits, least significant first
         std::array<std::uint32_t, 2048> count{};
@@ -761,9 +762,9 @@ std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle> t
         for (const Key& k : keys) scratch[count[(k.key >> shift) & 2047u]++] = k;
         keys.swap(scratch);
     }
-    std::array<std::size_t, 5> slot{}; // each class's first triangle, before the loop below moves it on
+    std::array<std::size_t, 6> slot{}; // each class's first triangle, before the loop below moves it on
     std::partial_sum(in_class.begin(), in_class.end() - 1, slot.begin() + 1);
-    if (parts) *parts = {3 * slot[1], 3 * slot[2], 3 * slot[3], 3 * slot[4]};
+    if (parts) *parts = {3 * slot[1], 3 * slot[2], 3 * slot[3], 3 * slot[4], 3 * slot[5]};
     std::vector<std::uint32_t> out(n * 3);
     for (const Key& k : keys) {
         const std::size_t to = 3 * slot[classes[k.index]]++;

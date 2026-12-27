@@ -9,17 +9,92 @@ from typing import Callable
 
 from PyQt5.QtCore import QFile, QProcess, QRect, QRectF, QSize, Qt, QTimer
 from PyQt5.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
-from PyQt5.QtWidgets import (QFileDialog, QHBoxLayout, QListView, QListWidget, QListWidgetItem, QMessageBox, QStyle, QStyledItemDelegate,
-                             QWidget)
+from PyQt5.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QStyle,
+                             QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from backend import saved_skaters
 from backend.errors import LauncherError
-from .icons import pixmap
-from .reel_page import NO_GAME, EmptyState, Note, button, chosen, page_layout
+from .icons import DIM, INK, ORANGE, TEXT, icon, pixmap
 from .widgets import start_hidden_game
 
 
 CELL = QSize(132, 248)  # a 120 x 236 card and the 12 between cards: five across the smallest window
+
+
+NO_GAME = "Choose skate 3.exe in Settings > Launch first."
+BAD = "#f8837d"
+_NOTE_MARKS = {"working": ("refresh", ORANGE), "done": ("check", "#7ccf8b"), "warn": ("warn", "#f2b24c"), "bad": ("warn", BAD),
+               "info": ("stop", DIM)}
+
+
+def repolish(widget: QWidget) -> None:
+    widget.style().unpolish(widget); widget.style().polish(widget)
+
+
+def chosen(executable: str) -> bool:
+    return bool(executable) and Path(executable).is_file()
+
+
+def page_layout(page: QWidget, title: str, about: str = "") -> QVBoxLayout:
+    layout = QVBoxLayout(page); layout.setContentsMargins(30, 26, 30, 26); layout.setSpacing(14)
+    heading = QLabel(title); heading.setObjectName("pageTitle"); layout.addWidget(heading)
+    if about: layout.addWidget(help_text(about))
+    return layout
+
+
+def help_text(text: str) -> QLabel:
+    label = QLabel(text); label.setObjectName("libraryAbout"); label.setWordWrap(True)
+    label.setFixedWidth(660)  # (what the smallest window has room for)
+    return label
+
+
+def button(text: str, mark: str, slot: Callable, kind: str = "") -> QPushButton:
+    """A button with its icon; `kind`: "primary", "danger" or a quiet one."""
+    made = QPushButton(text)
+    if kind: made.setProperty(kind, True)
+    made.setIcon(icon(mark, {"primary": INK, "danger": BAD}.get(kind, TEXT), size=16)); made.setIconSize(QSize(16, 16))
+    made.clicked.connect(slot)
+    return made
+
+
+class Note(QLabel):
+    """A page's status line, shown as a note that is working, done or failed. `box` goes in the layout (before the first text:
+    a box without a parent would open as a window)."""
+
+    def __init__(self):
+        super().__init__("")
+        self.box = QFrame(); self.box.setObjectName("libraryNote")
+        outer = QVBoxLayout(self.box); outer.setContentsMargins(14, 11, 14, 11); outer.setSpacing(9)
+        line = QHBoxLayout(); line.setSpacing(10)
+        self.mark = QLabel(); self.mark.setFixedSize(18, 18)
+        line.addWidget(self.mark, 0, Qt.AlignTop); line.addWidget(self, 1); outer.addLayout(line)
+        self.setWordWrap(True); self.setMinimumWidth(1); self.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.box.hide()
+
+    def setText(self, text: str, state: str = "bad") -> None:  # noqa: N802 (Qt)
+        # "bad" unless said: the one caller that names no state is widgets.start_hidden_game, when the game cannot start
+        super().setText(text); self.setToolTip(text)  # (a path without spaces cannot wrap: here it is whole)
+        mark, colour = _NOTE_MARKS[state]
+        self.mark.setPixmap(pixmap(mark, colour)); self.box.setProperty("state", state); repolish(self.box)
+        self.box.setVisible(bool(text))
+
+
+class EmptyState(QFrame):
+    """In a list's place while there is nothing to list."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("libraryEmpty")
+        layout = QVBoxLayout(self); layout.setContentsMargins(24, 24, 24, 24); layout.setSpacing(8)
+        self.mark = QLabel(); self.title = QLabel(); self.title.setObjectName("libraryEmptyTitle")
+        self.text = QLabel(); self.text.setObjectName("libraryEmptyText"); self.text.setWordWrap(True); self.text.setFixedWidth(460)
+        self.text.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        layout.addStretch(1)
+        for label in (self.mark, self.title, self.text): layout.addWidget(label, 0, Qt.AlignHCenter)
+        layout.addStretch(1)
+
+    def say(self, mark: str, title: str, text: str) -> None:
+        self.mark.setPixmap(pixmap(mark, DIM, 44)); self.title.setText(title); self.text.setText(text); self.text.setMinimumHeight(self.text.heightForWidth(460))
 
 
 class SkaterCard(QStyledItemDelegate):

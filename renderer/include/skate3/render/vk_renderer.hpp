@@ -4,6 +4,7 @@
 #include "skate3/render/gizmos.hpp"
 #include "skate3/render/hdr.hpp"
 #include "skate3/render/host_glow_paint.hpp"
+#include "skate3/render/map_bend.hpp"
 #include "skate3/render/render_resolution.hpp"
 #include "skate3/render/shadows.hpp"
 #include "skate3/render/visual_map.hpp"
@@ -33,7 +34,12 @@ enum class WireMode : std::uint32_t { off, overlay, only };
 enum class FilterKind : std::uint32_t { none, surface, group, mesh };
 // Visual map debug views. `lit` is a BASIC approximation (albedo x lightmap x exposure).
 // distance (==== baked reflections ====, the bake's own view): knee / (knee + metres from the camera), the sky 0.
-enum class MapView : std::uint32_t { lit, albedo, lightmap, material, decal, distance };
+// black, white (==== render layers ====): one flat colour with the surface's own cut-out and alpha.
+enum class MapView : std::uint32_t { lit, albedo, lightmap, material, decal, distance, black, white };
+// ==== render layers ==== what of the picture a draw keeps. world: all but the player and his board, whose shadow stays on the ground.
+// skater: the player and his board as in the full picture, everything else black (it still stands in front of him, other people too).
+// skater_mask: the same, the player white, no post effects. hud: `ui` alone over the clear colour.
+enum class Layer : std::uint8_t { all, hud, skater, world, skater_mask };
 inline constexpr std::uint32_t no_pick = 0xffffffffu;
 inline constexpr std::size_t max_actor_looks = 128; // FrameParams::actor_looks (map.frag ShadowFrame actor_look)
 
@@ -75,6 +81,7 @@ struct ScreenBlur {
     bool noise = false;
     float noise_fade[2]{1.f, 0.f};
     float noise_p1[4]{}, noise_p2[4]{}, noise_scroll[4]{};
+    float clear[2]{}; // ==== side bar ==== (HOST) blur and tint fade out from clear[0] to clear[1] of the width, right of it the scene as it is; {0, 0}: everywhere. Not with `masked`.
 };
 
 struct ShadowParams {
@@ -145,6 +152,10 @@ struct BoneVertex { float position[3], normal[3], uv[2], colour[3]; };
 struct FrameParams {
     Mat4 view_projection{};
     Vec3 camera_position{};
+    Layer layer = Layer::all; // ==== render layers ====
+    // ==== render layers ==== one more draw of a frame already presented, for its capture alone: nothing is presented, and what the next
+    // frame reads of this one (the wet ground's reflections, the cube's faces, the blur's camera) stays as that frame left it.
+    bool capture_only = false;
     ColourMode colour = ColourMode::shaded;
     WireMode wire = WireMode::off;
     std::uint32_t picked_triangle = no_pick;
@@ -302,6 +313,8 @@ struct FrameParams {
     Mat4 motion_previous_view_projection{};
     // ==== mirrored world ==== (HOST) the finished 3D picture is flipped left to right, before the lens, the replay looks and `ui`.
     bool mirrored = false;
+    // ==== map bend ==== (HOST; map_bend.hpp, research/MAP_BEND.md) the picture's world bent round; off: curve 0
+    MapBend map_bend{};
     ScreenBlur screen_blur; // applied after the scene, before `ui`
     // TU3's fisheye final pass (postfx_basictex_fisheyePS, fisheye.frag): PostFX sub_827EE180 picks it while PostFX+3420 has 0x20 /
     // 0x1000 (an NIS / ICE camera; research/PARTY_PLAY.md section 13). Drawn after the scene, before screen_blur and `ui`; needs
@@ -541,6 +554,7 @@ public:
     // swapchain). With `capture`, the INTERNAL render image (unscaled, before
     // presentation) is read back as RGBA8.
     bool draw_frame(const FrameParams&, Capture* capture = nullptr);
+    bool map_bend_ready() const; // ==== map bend ==== a live bend (MapBend::live) shows on this map
     // ==== skate 2 exposure ==== the newest scene meter picture (FrameParams::scene_meter: 32 x 16 RGBA8, rows top-down, a few
     // frames old) into `texels`; returns its serial (0: none yet).
     std::uint64_t scene_meter(std::array<std::uint8_t, 2048>& texels);

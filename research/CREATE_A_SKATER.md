@@ -490,7 +490,7 @@ Labels: R recovered from the game's data (tests: cas_dlc_tests), V seen in the g
   the necklaces: colour slots 18 / 19). `CasLiveSkater` keeps a part's geometry per model and slot name (its material is named after the
   slot). Online looks take the lines as they are (names allow `_`). `corrected_record` drops the extras of a slot Correct emptied (a top with
   IsNecklaceRemoved takes every necklace off). `CasSession::built` wears a previewed ring / necklace with the others.
-- H (UI): the Rings and Necklaces lists keep their order and the list stays open: A turns the highlighted item on (check mark) or off, the
+- H (UI): the Rings and Necklaces lists stay open and in order ("What is on comes first" below): A turns the highlighted item on (check mark) or off, the
   Remove Item entry takes off every one, the skater previews a highlighted item that is not worn (not the one just turned off), X opens
   Edit Clothing (the colour rows of the slot) and A there returns to the list with its camera / body; the button strip shows
   X Colour / A Toggle / B Back (`update_logo_footer`, as Custom Logos' X / Y).
@@ -1637,7 +1637,7 @@ nothing waits for it any more. The swap itself
 ## Item textures (HOST, 2026-12-23; user: "make it so i can drop any custom texture on any item just use the UV map for placement")
 
 - `cac::item_texture_slot` (27, one of the host colour slots, so it is saved, undone and swapped as they are) lists item = picture
-  (`item_texture.hpp`, 64 at most): `model:material=picture` over the whole UV square (as builds up to
+  (`item_texture.hpp`, 200 at most, several per item since 2026-12-26): `model:material=picture` over the whole UV square (as builds up to
   playtest 148180 wrote) or `model:material:turn,size,right,up=picture` placed. An entry holds for every wear style of the item (`same_item`) and for a T-shirt worn as an undershirt.
   It stays with the item through a gender switch (`keep_board`). It also holds for the part the game wears in the item's place
   (`same_textured_item`): the worn twin of a shoe or wheel (`game_twin`, going into the game) and a haircut's cut under a hat.
@@ -1664,15 +1664,50 @@ nothing waits for it any more. The swap itself
 - On top of the item's texture, not instead of it (2026-12-24; user: "why does it just swap the texture ... move it around the exisiting
   texture"). A drop or a pick starts it on the item's front at half the item's size and opens Adjust Graphic at once (a list item not
   worn is put on first; no popup): right stick moves, left stick up / down sizes, LB / RB turn, A keeps, B Change Graphic (Custom Logos),
-  Y Reset, X whole item / placed. Edit Clothing and Hair: Custom Texture, or Adjust + Remove Custom Texture; with more than nine rows
+  Y Reset, X whole item / placed. Edit Clothing and Hair: Custom Texture, or Custom Textures + Remove Custom Textures; with more than nine rows
   Colour Code goes first, then the colour presets row.
 - `item_texture_frame` finds the front middle on the UV map from the item's mesh (the surface seen from the front; a deck from below; one
   leg / one shoe) and which way right and up run there, so the sticks move the picture as seen; `place_item_texture` paints it (mip chain
   from `grip_picture`). The map is enlarged to 2048 (1024 for the board, for a moving picture and while the sticks move it,
   `FeState::grip_still`); a move repaints the shown map in place (`CasLiveSkater::retinted`), no rebuild.
-- A move is one step a tick and paints the picture alone: `placed_under` keeps the item's map without it (one per map size), and
+- A move is one step a tick and paints the picture alone: `under` keeps the item's map without it (one per map size), and
   `patch_character_maps` knows where every part's base map is (`character_maps`; before 2026-12-24 the deck's only, so each step on any
   other item rebuilt the skater, user: "why does it stutter when moving it"). Intel UHD 770, 1280x720, a tee: a frame with a step
   35.6 -> 16.4 ms, one without 15.4; the painting itself about 0.6 ms (7 ms for the first step and for the sharp map after it).
 - Limits: it lies on the UV map, so a seam cuts it and it goes on wherever the map goes on; one leg / one shoe gets it,
   both where they share the map.
+
+## Several graphics on everything (HOST, 2026-12-26; user: "make it so you can put multi logo on everything like you can with tatoos")
+
+- R: an item holds one graphic: a new pick replaces it (SetStampInformation), and SKATER.P has one stamp per key and one placement per zone.
+- H: the graphic lists (Brand, Team, Custom Logos) work as the tattoo lists: A on / off, X Adjust, what is on first, A in Adjust Graphic goes
+  back to the list. X in Custom Logos adjusts a picture that is on and deletes one that is off. 16 on an item at most, one picture once.
+- The game's graphics on a top, deck or hat (stamp keys 1, 2, 0): the zone's own stamp is the last one put on or adjusted, the only one
+  SKATER.P holds. The others are `Record::tattoos` of zones 0 / 3 / 4 ("tattoo" lines of the readable record), and the profile text writes them
+  before the own one as stamp lines of the same part, so an older build online shows the own one alone. They stay in the record while the
+  item cannot carry them (another hat, the top off for a tattoo) and come back with it. A shirt's location is only remembered when it is
+  picked, as a tattoo's: what is on the shirt stays where it is.
+- Drawing: the tattoos' chart (`cas_tattoo_chart`, bank words 15 / 19). A cloth, deck or hat program lays its graphic over the item
+  (lerp(base, decal.rgb, decal.a)), it does not multiply as skin does, so there the chart is the others over one another, premultiplied
+  with alpha, and `s3_with_tattoos` returns the own one over it. Bank word 13 bit 1 says so (`native_bank_cloth_graphics`; bit 0 stays "the
+  own one is the player's picture"). The colour chart's correction is held back by the own one's cover (`s3_host_own_cover`).
+- Item textures: several entries of one item in the list (slot 27), the last on top and the one the Adjust screen moves; a line each. The map
+  below the top one is kept (`pictures_under_`), so a move still paints one picture. Rows: Custom Texture, or Custom Textures (the list) and
+  Remove Custom Textures.
+- Griptape: `grip_graphics_text`, the entries with "||" between; one entry is written as before. A line each, painted in order.
+- Limits: of several moving pictures the top one plays and the rest show their first frame (one map plays one picture); a peer is sent 24
+  pictures of a player at most.
+
+## What is on comes first (HOST, 2026-12-25; user: "make it so the edit skater selection thats picked always shows first if its multiselection like props show em all that are selected at the top")
+
+- R: SetScreenState 0x82600AF8 moves the worn part to the front of its grid, then puts the remove entry before it, but only where the grid
+  lists that very part. A grid lists one entry per wear-style group (PruneWearStyles), so a hat or top worn in another style stays where it
+  is (skate 3 cpp keeps this). The host's multi-select grids (props, rings, necklaces, wrist items, piercings) and the grids of tattoos,
+  graphics, Custom Logos and characters kept their order.
+- H: `picked_first` in `set_screen_state`: what is on when a grid is opened leads it, after its remove entry, in the grid's own order; what is on
+  is what its tick says (`same_item`), a tattoo at the place picked (`tattoo_worn`), the graphic on the item the grid was opened for.
+  `FeState::Menu::first` holds them while the grid is open, so A on an entry does not move it from under the highlight; `push`, the Y filter
+  and a change to the player's pictures sort the grid anew. What the Y filter or a search hides stays hidden.
+- H: the tops and pants grids open on the item worn also when it is worn in another style (they opened on Remove, whose preview took it off).
+- Checked: ctest `picked_first` (tests/rendering/picked_first_tests.cpp): props, rings, a top and a hat in another style, a brand graphic, a
+  custom logo and a tattoo, pressed through on the real movie.

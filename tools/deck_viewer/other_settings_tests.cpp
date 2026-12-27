@@ -55,7 +55,7 @@ int main() {
             std::string kept;
             const auto page = hdr_settings::screen({[&] { return now; }, [&] { return state; }, [&](const HdrSettings& s, bool test) { now = s; squares = test; },
                                                     [&](const char* key, const std::string& value, const char* what) { kept = std::string(key) + "=" + value; require(what && *what, "a comment for the file"); }});
-            require(page.tabs == "Video" && !page.in_video_settings && !page.listed && page.rows.size() == 4 && page.rows[0].text() == "Off", "the page opens with HDR off");
+            require(page.tabs == "Video" && page.side_bar && !page.in_video_settings && !page.listed && page.rows.size() == 4 && page.rows[0].text() == "Off", "the page opens with HDR off");
             page.rows[0].change(-1);
             require(now.mode == HdrMode::automatic && kept == "hdr=auto" && page.rows[0].text() == "Auto (Off)", "HDR: Auto");
             state.on = true;

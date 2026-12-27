@@ -541,7 +541,7 @@ RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std:
             if(ocean){for(unsigned row=1;row<3;++row)four(i,44+row*4,material->m_params[row]);number(i,20,std::stof(scale->values.front()));}
             for(unsigned k=0;k<9;++k){const auto* b=r.binding(roles[k]);word(i,32+k,b?b->texture:0);}
             word(i,25,ocean?6u:7u); // map.frag: the ocean / oceanreflection VS interpolator layouts
-            if(!ocean)m.alpha_mode=2; // pass `alpha` (blend factors SRC_ALPHA / ONE_MINUS_SRC_ALPHA, the sorted blend pass: INFERRED as water.alpha)
+            if(!ocean){m.alpha_mode=2;m.skate2_blend_depth=true;m.alpha_cutoff=1.f/255.f;} // pass `alpha`, drawn as water.alpha (below)
             word(i,24,program_id(program));word(i,31,0x53335732u);word(i,26,2u);word(i,27,0u); // no `skatepark` program
             selected.push_back(i);++(ocean?ocean_materials:ocean_reflections);
             continue;
@@ -619,9 +619,15 @@ RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std:
             const bool scroll=program=="scrollincandescent_defaultPS";
             number(i,20,scroll?speed("uAnimationSpeed"):0.f);number(i,21,scroll?speed("vAnimationSpeed"):0.f);
         }
-        // The alpha water programs blend over what is below (the pool floor); the converted map stores them opaque (alpha_mode 0).
-        // Blend factors SRC_ALPHA / ONE_MINUS_SRC_ALPHA and the sorted blend pass are INFERRED.
-        if(program=="wateralpha_defaultPS"||program=="flowingwateralpha_defaultPS")m.alpha_mode=2;
+        // The alpha water programs blend over what is below (the pool floor), the see-through lit signs over their wall or window (user
+        // 2026-12-26: DownTown's neon cup stood on a black box); the converted map stores them opaque (alpha_mode 0). The sorted blend
+        // pass is INFERRED.
+        if(program=="wateralpha_defaultPS"||program=="flowingwateralpha_defaultPS"||program=="transparentincandescent_defaultPS")m.alpha_mode=2;
+        // The see-through programs test their alpha (glass at 16 / 255, water at 1) and write depth, as Skate 2's (RECOVERED: depth state
+        // 8307DDA8, blends 8307DEEC / 8307DEB0; research/SHADER_LEAN.md "The car's wheels"). User 2026-12-26, a parked car (its wheels are
+        // glass here): without it the passes that read the depth (the lamps' and the sun's rays) painted what is behind it over the wheel.
+        // (The signs' blend 8307DEE0 has no alpha test: HOST, 1 / 255 as well, so their clear part writes no depth.)
+        if(m.alpha_mode==2){m.skate2_blend_depth=true;m.alpha_cutoff=(glassy?16.f:1.f)/255.f;}
         word(i,24,program_id(program));word(i,31,0x53335732u);selected.push_back(i);
         // ==== performance ==== (research/PERFORMANCE.md section 17) the alpha the depth pre-pass can take (map_depth.frag): layouts 0 / 1
         m.native_diffuse_alpha=program=="tree_defaultPS"||program=="treeanimate_defaultPS"||program=="alphatestdefaultenvironment_defaultPS";

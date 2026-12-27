@@ -40,6 +40,7 @@ inline skate3::assets::HostSettingsScreen screen(const Host& h) {
     s.listed = false;
     s.tabs = "Video"; // ==== settings tabs ==== the last tab of the picture's menu (video_settings.hpp, whose first page is the entry)
     s.icon = "hdr";
+    s.side_bar = true; // (on a tab: the menu slides to the left edge, and right of it the picture being set shows in clear)
     s.rows.push_back(os::choice_row("HDR", [h] {
             const HdrState now = h.state();
             const std::string on = now.on ? "Auto (On)" : now.screen.enabled ? "Auto (Off)" : "Auto (Windows HDR is Off)";
@@ -53,7 +54,7 @@ inline skate3::assets::HostSettingsScreen screen(const Host& h) {
             h.keep("hdr", pc::format_hdr(i), pc::hdr_description);
         }));
     s.rows.back().icon = "hdr";
-    s.rows.back().help = "Clips: Windows HDR off first";
+    s.rows.back().help = "Clips: turn Windows HDR off";
     const auto own_white = [h] { return skate3::render::hdr_levels({HdrMode::on, 0.f, h.get().peak}, h.state().screen).white; };
     const auto own_peak = [h] { return skate3::render::hdr_levels({HdrMode::on}, h.state().screen).peak; };
     const auto level = [&](const char* title, float HdrSettings::*field, const char* key, const char* description, const char* icon, const char* help, bool squares, auto list, auto label) {
@@ -73,7 +74,7 @@ inline skate3::assets::HostSettingsScreen screen(const Host& h) {
     level("White Brightness", &HdrSettings::white, "hdr_white", pc::hdr_white_description, "white", "How bright plain white is", false,
           [own_white](float now) { return steps(80.f, skate3::render::hdr_white_max, 20.f, now, own_white()); },
           [own_white](float v) { return v > 0.f ? nits(v) : "Windows (" + nits(own_white()) + ")"; });
-    level("Peak Brightness", &HdrSettings::peak, "hdr_peak", pc::hdr_peak_description, "peak", "Up until the square is gone", true,
+    level("Peak Brightness", &HdrSettings::peak, "hdr_peak", pc::hdr_peak_description, "peak", "Raise until the square fades", true,
           [own_peak](float now) { return steps(300.f, 2000.f, 50.f, now, own_peak()); },
           [own_peak](float v) { return v > 0.f ? nits(v) : "Windows (" + nits(own_peak()) + ")"; });
     level("HUD Brightness", &HdrSettings::hud, "hdr_hud", pc::hdr_hud_description, "hud", "HUD and menus against white", false,

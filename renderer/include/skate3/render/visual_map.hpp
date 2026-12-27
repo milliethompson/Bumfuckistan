@@ -337,15 +337,15 @@ std::array<Mat4, 7> board_skin_poses(const assets::SkaterModel::BoardRig&,
 
 // Map (not actor) blended triangles with their centres, for per-frame sorting.
 // additive: a glow card (host_family_glare / host_family_godray), drawn ONE / ONE as Skate 2 does (vk_renderer.cpp: after the rest).
-// depth_write: visual_material_flags::blend_depth_write (Skate 2's alpha-tested blends). pulled: a Skate 1 decal (skate1_decal), which
+// depth_write: visual_material_flags::blend_depth_write (alpha-tested blends). pulled: a Skate 1 decal (skate1_decal), which
 // map.vert moves toward the camera, 0.8 m at 30 m. reach: the farthest corner from the centre.
 struct BlendTriangle { std::array<std::uint32_t, 3> indices; Vec3 centre; bool additive = false, depth_write = false, pulled = false; float reach = 0.f; };
 std::vector<BlendTriangle> build_blend_triangles(const VisualMapData&);
-// The sorted list's parts in order, each as the index count up to its end: the pulled decals, the depth writers, the plain blends, first
-// those behind or around the skater, then those wholly nearer (all plain blends end at `plain`); the additive ones are the rest.
-struct BlendParts { std::size_t pulled = 0, writers = 0, behind = 0, plain = 0; };
+// The sorted list's parts in order, each as the index count up to its end: the pulled decals; behind or around the skater the depth
+// writers, then the plain blends; wholly nearer than the skater the depth writers, then the plain blends; the additive ones are the rest.
+struct BlendParts { std::size_t pulled = 0, writers = 0, behind = 0, front_writers = 0, plain = 0; };
 // Presentation approximation: stable far-to-near clip-W order within each part, never a native scheduler claim. skater_w: the skater's
-// clip W (not known: every plain blend counts as behind).
+// clip W (not known: every blend counts as behind).
 std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle>, const std::array<float, 16>& view_projection,
                                                 BlendParts* parts = nullptr, float skater_w = -INFINITY);
 

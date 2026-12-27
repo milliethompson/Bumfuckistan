@@ -118,11 +118,12 @@ def test_a_small_window_draws_the_controllers_page_smaller_and_whole(qtbot, wind
 def test_the_minimum_window_rearranges_the_page_instead_of_scrolling_sideways(qtbot, window) -> None:
     w = window
     scroll = w.controllers.ui.controlsScroll
-    for size in ((960, 620), (1920, 1080), (960, 620)):
+    for size in ((960, 620), (1100, 700), (1920, 1080), (960, 620)):
         w.resize(*size)
         w.show()
         _settle(qtbot, w)
         assert scroll.horizontalScrollBar().maximum() == 0, size
+        assert w.ui.sidebar.minimumSizeHint().height() <= w.height(), size  # every tab fits: the logo gives way (_fit_logo)
     assert w.ui_scale == ui_scale.MIN_SCALE and scroll.verticalScrollBar().maximum() > 0
 
 

@@ -85,7 +85,7 @@ struct SkateMaterial {
     bool skate2_additive = false, skate2_zbias = false;
     // and SRCALPHA / INVSRCALPHA with ALPHATEST GREATEREQUAL (alpha_cutoff) and ZWRITEENABLE true (transparentenvironment,
     // transparentdefaultenvironment, decalzbias, decalzbiasbacklit): the renderer's blend draw that writes depth, so a mural on a
-    // see-through fence hides the fence behind it whatever the draw order (visual_material_flags::blend_depth_write)
+    // see-through fence hides the fence behind it whatever the draw order (visual_material_flags::blend_depth_write). Skate 3's glass and water too.
     bool skate2_blend_depth = false;
     // and CULLMODE FRONT (every wired effect but tree / treeanimate / vertexanimate, which name no cull mode): the port's
     // culls_back. The renderer's own list goes by Skate 3's collection names, which lack Skate 2's decal.default,

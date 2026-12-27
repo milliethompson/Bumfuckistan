@@ -116,7 +116,7 @@ def main() -> int:
             FirstLaunchDialog(services, game_dir, window).exec_(); window.refresh()
         if play_after: window.update_and_play(play_after)  # ==== update check ==== the game's Check for Updates > Yes
         elif updated_from and "--play" in sys.argv[1:]: window.launch_game()  # (the new launcher, after that update: back into the game)
-        else: window.start_skater(); window.start_update_check(after_update=bool(updated_from))  # Settings > Launch > Automatic updates (gui/update_dialog.py)
+        else: window.start_update_check(after_update=bool(updated_from))  # Settings > Launch > Automatic updates (gui/update_dialog.py)
     try: return app.exec_()
     except Exception: logging.exception("Unhandled GUI failure"); return 1
 

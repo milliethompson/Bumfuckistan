@@ -2,7 +2,7 @@
 from PyInstaller.utils.hooks import collect_data_files
 
 datas = [('assets', 'assets'), ('ui', 'ui')]
-hiddenimports = ['PyQt5._QOpenGLFunctions_2_1']
+hiddenimports = []
 
 gui = Analysis(['main.py'], pathex=[], binaries=[], datas=datas, hiddenimports=hiddenimports)
 cli = Analysis(['cli.py'], pathex=[], binaries=[], datas=datas, hiddenimports=hiddenimports)

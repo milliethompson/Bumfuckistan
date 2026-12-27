@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -304,6 +305,12 @@ inline CollisionPolicy driven_policy(std::uint32_t mode) {
     default: throw std::logic_error("Off-board skeleton request selected a mode outside the driven selector (no viewer owner)");
     }
 }
+// The parts that touch nothing while he moves an object, for 5 ticks anew every tick (82D44A10): chest and arms (82D44B14 -> 82D91298), lower legs
+// and feet (82D44B20..44BEC). `legs` false: a demo recorded before 2026-12-25, which left the legs on.
+inline std::span<const std::size_t> untouched_while_pushing(bool legs) {
+    static constexpr std::array<std::size_t, 11> parts{7, 3, 8, 4, 1, 19, 15, 20, 16, 17, 21};
+    return std::span(parts).first(legs ? parts.size() : 5);
+}
 inline void select_driven(research::SkaterAssembly& a, std::uint32_t mode, bool& partial_ragdoll) {
     const CollisionPolicy p = driven_policy(mode);
     a.assembly_group = p.assembly_group;
@@ -466,6 +473,27 @@ struct Owner {
           ob::board_manager::runtime::LiveState l)
         : settings(std::move(s)), collision_settings(c), controller(settings.controller, settings.metrics), geometry(std::move(g)),
           possession(std::move(p)), live(std::move(l)) {}
+
+    // ==== demo start ==== what TU3's own resets keep from the last walk: the stride's phase, the hands' hold on the board, the last landing ...
+    void start_clean() {
+        possession.state = {};
+        controller.state = ob::controller::State(settings.metrics);
+        result.reset();
+        ground = {};
+        contact = ob::ContactPrefix::reset();
+        geometry_adjustment.reset();
+        retained_board = ob::IDENTITY;
+        geometry.reset();
+        toolkit = {};
+        feet = {};
+        com_lift = {};
+        animation_target = ob::IDENTITY;
+        biped_air.state = {};
+        landing.manager = {};
+        landing.completion.reset();
+        landing_runtime.state = {};
+        host_jump_air = false;
+    }
 };
 
 // skate-game GamePhysics / SkaterRuntime load of every off-board owner.

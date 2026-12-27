@@ -148,7 +148,7 @@ def test_picture_settings_are_the_games_video_settings(tmp_path: Path) -> None:
         "resolution_scale": ("Resolution scale", "number", (50, 200), ("50", "200")),
         "fov_percent": ("Field of view", "number", (70, 130), ("70", "130")),
         "exposure_ev": ("Brightness", "number", (-3, 3), ("-3", "0.25", "3")),
-        "performance_mode": ("Performance Mode", "switch", (None, None), ("on", "off")),
+        "performance_mode": ("Performance Mode", "switch", (None, None), ("on", "off")),  # capital M, same as the game's Video Settings row
         "msaa": ("Anti-aliasing", "number", (1, 8), ("1", "2", "8")),
         "colour_grade": ("Colour grade", "switch", (None, None), ("off", "on")),
         "vulkan": ("Vulkan version", "choice", (None, None), ("vulkan_1_3", "vulkan_1_2", "auto")),

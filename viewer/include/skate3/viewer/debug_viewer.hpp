@@ -633,7 +633,11 @@ public:
     // `frame_seconds` long whatever the clock says (no frame cap, no hidden-run cap: a slow PC just takes longer), the world's
     // textures are waited for instead of arriving over the next frames, and each presented frame's internal image goes to `sink`
     // (without_ui: the scene alone). frame_seconds <= 0 ends it.
-    void set_offline_render(double frame_seconds, std::function<void(const render::Capture&)> sink, bool without_ui = false);
+    // ==== render layers ==== `layer` hud, skater or world: `sink` gets that part of each frame alone, and `masks` then gets the same
+    // frame's black and white masks, the player and his board white in the first, the UI white in the second.
+    void set_offline_render(double frame_seconds, std::function<void(const render::Capture&)> sink, bool without_ui = false,
+                            render::Layer layer = render::Layer::all,
+                            std::function<void(const render::Capture& skater, const render::Capture& hud)> masks = {});
     // ==== skater photo ==== (research/CAS_SKATER_PHOTO.md) the next frame also draws TU3's photo OFF SCREEN (its own target at the
     // internal image's size, VulkanRenderer::draw_offscreen; TU3: RenderMan +664): the skater and board only (no map, UI, ribbons,
     // shadows or post effects), cleared to `clear_colour` with `backdrop` (world-space UI-textured triangles) drawn first, with the
@@ -689,6 +693,9 @@ public:
     // ==== replay studio ==== (HOST) the reworked Replay Editor's look for the NEXT frame only (render::FrameParams::replay_fx: the
     // editor's colour, lens and film pass), and its LUT / overlay picture (kept until replaced; nullptr = none).
     void set_replay_fx(std::optional<render::FrameParams::ReplayFx>);
+    // ==== map bend ==== (HOST) the bent map for the NEXT frame only (render/map_bend.hpp); off without a call
+    void set_map_bend(const render::MapBend&);
+    bool map_bend_ready() const; // a live one shows on this map (VulkanRenderer::map_bend_ready)
     // ==== Realistic Mod ==== HOST: x the bloom's medium / fine contributions (post_fx/bloom 0.1 / 0.5: Krinsher's "Bloom", "Lens Flare"),
     // every frame until changed. 1 / 1 = the game's.
     void set_host_bloom(float medium, float fine);

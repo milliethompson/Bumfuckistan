@@ -6,8 +6,7 @@ from typing import Callable
 from PyQt5.QtCore import QEasingCurve, QEvent, QObject, QPoint, QProcess, QRectF, QSize, QTimer, Qt, QVariantAnimation
 from PyQt5.QtGui import QColor, QFocusEvent, QMouseEvent, QPainter, QPainterPath, QPaintEvent, QPen, QPixmap
 from PyQt5.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox, QApplication, QCheckBox,
-                             QComboBox, QFrame, QHBoxLayout, QLabel, QScrollArea, QScrollBar, QSizePolicy, QStyledItemDelegate, QStyleOptionViewItem,
-                             QVBoxLayout, QWidget)
+                             QComboBox, QFrame, QHBoxLayout, QLabel, QScrollArea, QScrollBar, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 ACCENT = QColor("#ff7400")
 SCROLLBAR_WIDTH = 10  # main.qss QScrollBar:vertical
@@ -148,21 +147,6 @@ class ShortText(QLabel):
         if self.open: super().paintEvent(event); return
         painter = QPainter(self); painter.setPen(self.palette().color(self.foregroundRole()))
         painter.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, self.fontMetrics().elidedText(self.text(), Qt.ElideRight, self.width())); painter.end()
-
-
-class DatedLine(QStyledItemDelegate):
-    """A list's line of text, its date (Qt.UserRole) in a column of its own at the right."""
-
-    def initStyleOption(self, option: QStyleOptionViewItem, index: object) -> None:  # noqa: N802 (Qt)
-        super().initStyleOption(option, index); option.text = ""  # (the style would indent it)
-
-    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: object) -> None:
-        super().paint(painter, option, index)
-        text, date, line = index.data(Qt.DisplayRole) or "", index.data(Qt.UserRole) or "", option.rect.adjusted(0, 0, -4, -1)
-        painter.save(); painter.setFont(option.font); painter.setPen(QColor("#d8dde0"))
-        room = line.width() - option.fontMetrics.horizontalAdvance(date) - 32
-        painter.drawText(line, Qt.AlignLeft | Qt.AlignVCenter, option.fontMetrics.elidedText(text, Qt.ElideRight, room))
-        painter.setPen(QColor("#a6b0b6")); painter.drawText(line, Qt.AlignRight | Qt.AlignVCenter, date); painter.restore()
 
 
 class StatusLine(QLabel):
@@ -463,3 +447,16 @@ class CoverImageLabel(QLabel):
         y = round((self.height() - scaled.height() / ratio) * self._focus[1])
         painter.drawPixmap(x, y, scaled)
 
+
+class PhotoPen(QToolButton):
+    """The pen in the top left of the picture it is in (Home's photo): drawn while the mouse is on the picture or the keyboard on it."""
+
+    def __init__(self, picture: QWidget):
+        super().__init__(picture)
+        self.setObjectName("photoPen"); self.setToolTip("Change this photo"); self.setAccessibleName("Change this photo")
+        self.setFixedSize(34, 34); self.setIconSize(QSize(18, 18)); self.move(10, 10)
+        self.setCursor(Qt.PointingHandCursor); self.setFocusPolicy(Qt.TabFocus)
+        picture.setAttribute(Qt.WA_Hover, True)  # drawn again, the pen with it, as the mouse comes and goes
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt)
+        if self.parentWidget().underMouse() or self.hasFocus(): super().paintEvent(event)

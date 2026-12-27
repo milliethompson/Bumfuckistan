@@ -16,6 +16,10 @@ add_executable(skate3_gpu_card_limits_tests gpu_card_limits_tests.cpp)
 target_include_directories(skate3_gpu_card_limits_tests PRIVATE "${SKATE3_REPO_ROOT}/renderer/include")
 target_compile_definitions(skate3_gpu_card_limits_tests PRIVATE SKATE3_GPU_CARDS="${CMAKE_CURRENT_SOURCE_DIR}/gpu_cards.tsv")
 add_test(NAME gpu_card_limits COMMAND skate3_gpu_card_limits_tests)
+# ==== map bend ==== (render/map_bend.hpp)
+add_executable(skate3_map_bend_tests map_bend_tests.cpp)
+target_link_libraries(skate3_map_bend_tests PRIVATE skate3_render_scene)
+add_test(NAME map_bend COMMAND skate3_map_bend_tests)
 
 # ==== baked reflections ==== render/reflection_probes.hpp: the probe picture's mapping, cube lookup and BC1 blocks; header only.
 add_executable(skate3_reflection_probe_tests reflection_probe_tests.cpp)
@@ -234,6 +238,16 @@ if(WIN32 AND SKATE3_BUILD_DECK_VIEWER) # skate3_modding is built with the deck v
   if(SKATE3_HAVE_GAME_FILES)
     add_test(NAME ink_menu COMMAND skate3_ink_menu_tests)
   endif()
+  # ==== picked first ==== Edit Skater's grids open with what is on first, on the real movie
+  add_executable(skate3_picked_first_tests picked_first_tests.cpp)
+  target_link_libraries(skate3_picked_first_tests PRIVATE skate3_modding skate3_assets skate3_debug_viewer skate3_replay_editor Xinput winmm)
+  target_compile_definitions(skate3_picked_first_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  if(MSVC)
+    target_compile_options(skate3_picked_first_tests PRIVATE /bigobj)
+  endif()
+  if(SKATE3_HAVE_GAME_FILES)
+    add_test(NAME picked_first COMMAND skate3_picked_first_tests)
+  endif()
   # ==== loading times ==== Edit Skater on the menu host carried from the world, against one built for it
   add_executable(skate3_edit_skater_host_tests edit_skater_host_tests.cpp)
   target_link_libraries(skate3_edit_skater_host_tests PRIVATE skate3_modding skate3_assets skate3_debug_viewer skate3_replay_editor Xinput winmm)
@@ -244,7 +258,7 @@ if(WIN32 AND SKATE3_BUILD_DECK_VIEWER) # skate3_modding is built with the deck v
   if(SKATE3_HAVE_GAME_FILES)
     add_test(NAME edit_skater_host COMMAND skate3_edit_skater_host_tests)
   endif()
-  # The live builder with them on Skate 3's own parts: moves painted in place, against whole builds
+  # The live builder with the face / hand tattoos on Skate 3's own parts: moves painted in place, against whole builds
   add_executable(skate3_ink_live_tests ink_live_tests.cpp)
   target_link_libraries(skate3_ink_live_tests PRIVATE skate3_modding skate3_assets skate3_debug_viewer skate3_replay_editor Xinput winmm)
   target_compile_definitions(skate3_ink_live_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)

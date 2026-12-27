@@ -805,6 +805,7 @@ std::u16string CrossbarMenuModel::option_name(int option, int menu) const {
     // as the subtext") HOST: the Options tab's SignIn row (TU3's Sign in / Sign out of EA Nation: picking anything online signs in)
     // is Check for Updates; its subtext is the version (option_helper_description)
     if (item->name == "SignIn") return localize("##Check for Updates");
+    if (item->name == "OnlineTeam") return localize("##Join By Code"); // ==== lobby codes ==== (user 2026-12-26: "repurpose online team join by code")
     return localize(item->label);
 }
 const CrossbarItem* CrossbarMenuModel::option_item(int option, int menu) const {
@@ -841,18 +842,20 @@ std::u16string CrossbarMenuModel::option_helper_description() const { // 0x8261E
                                                                 : "##Lets players skate with their own physics settings (Realistic Mod) instead of stock physics");
             if (sub_option_ == facts.online_tournament_row()) // ==== tournament ====
                 return localize("##A double elimination bracket for up to 32 players, one against one, a match at a time");
-            return localize("##Friends join with this code: Online Challenge Map, Sessions. A copies it");
+            return localize("##Friends join with this code: Join By Code in their pause menu. A copies it");
         }
         if (kind >= 0 && static_cast<std::size_t>(kind) < tables_->sub_option_helpers.size() && sub_option_ >= 0 && sub_option_ < 6)
             return localize(tables_->sub_option_helpers[static_cast<std::size_t>(kind)][static_cast<std::size_t>(sub_option_)]);
         return {};
     }
     if (item && item->name == "SignIn" && !facts.version_text.empty()) return localize("##" + facts.version_text); // ==== update check ====
+    if (item && item->name == "OnlineTeam") return localize("##Type a friend's six digit lobby code to join their game"); // ==== lobby codes ====
+    if (item && item->name == "Leaderboards") return localize("##The best scores on every spot, from SKATE.RECORDS"); // ==== Leaderboards ==== (records_page.hpp)
     return item ? localize(item->help) : std::u16string();
 }
 int CrossbarMenuModel::sub_option_kind() const {
     const auto* item = current_item();
-    return item ? item->sub_option_kind : -1;
+    return item && item->name != "OnlineTeam" ? item->sub_option_kind : -1; // (==== lobby codes ==== the row asks for a code: no team list)
 }
 int CrossbarMenuModel::num_sub_options() const { // GetNumSubOptions 0x8261DB48: the kind's non-null labels
     const int kind = sub_option_kind();

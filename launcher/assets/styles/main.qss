@@ -32,11 +32,11 @@ QPushButton:hover { background: #3a454b; }
 QPushButton:pressed { background: #445057; }
 QPushButton:focus { border-color: #ff7400; }
 QPushButton:disabled { color: #747f86; background: #232a2e; }
-QPushButton#playButton, QPushButton#importModButton, QPushButton#primaryButton, QPushButton#saveControllersButton, QPushButton[primary="true"] { background: #ff7400; border-color: #ff7400; color: #160900; }
-QPushButton#playButton:hover, QPushButton#importModButton:hover, QPushButton#primaryButton:hover, QPushButton#saveControllersButton:hover, QPushButton[primary="true"]:hover { background: #ff8f33; border-color: #ff8f33; }
-QPushButton#playButton:pressed, QPushButton#importModButton:pressed, QPushButton#primaryButton:pressed, QPushButton#saveControllersButton:pressed, QPushButton[primary="true"]:pressed { background: #e56800; }
-QPushButton#playButton:focus, QPushButton#importModButton:focus, QPushButton#primaryButton:focus, QPushButton#saveControllersButton:focus, QPushButton[primary="true"]:focus { border-color: #f4f5f6; }
-QPushButton#playButton:disabled, QPushButton#importModButton:disabled, QPushButton#primaryButton:disabled, QPushButton#saveControllersButton:disabled, QPushButton[primary="true"]:disabled { background: #452c17; border-color: #452c17; color: #a06a3a; }
+QPushButton#playButton, QPushButton#importModButton, QPushButton#supportButton, QPushButton#primaryButton, QPushButton#saveControllersButton, QPushButton[primary="true"] { background: #ff7400; border-color: #ff7400; color: #160900; }
+QPushButton#playButton:hover, QPushButton#importModButton:hover, QPushButton#supportButton:hover, QPushButton#primaryButton:hover, QPushButton#saveControllersButton:hover, QPushButton[primary="true"]:hover { background: #ff8f33; border-color: #ff8f33; }
+QPushButton#playButton:pressed, QPushButton#importModButton:pressed, QPushButton#supportButton:pressed, QPushButton#primaryButton:pressed, QPushButton#saveControllersButton:pressed, QPushButton[primary="true"]:pressed { background: #e56800; }
+QPushButton#playButton:focus, QPushButton#importModButton:focus, QPushButton#supportButton:focus, QPushButton#primaryButton:focus, QPushButton#saveControllersButton:focus, QPushButton[primary="true"]:focus { border-color: #f4f5f6; }
+QPushButton#playButton:disabled, QPushButton#importModButton:disabled, QPushButton#supportButton:disabled, QPushButton#primaryButton:disabled, QPushButton#saveControllersButton:disabled, QPushButton[primary="true"]:disabled { background: #452c17; border-color: #452c17; color: #a06a3a; }
 QPushButton[danger="true"] { color: #f8837d; }
 QPushButton[danger="true"]:hover { background: #261312; border-color: #f8837d; }
 QPushButton[danger="true"]:disabled { color: #747f86; }
@@ -55,13 +55,12 @@ QLabel#verificationLabel { color: #a6b0b6; }
 QPushButton#playButton { font-size: 13pt; padding: 0 22px; }
 QFrame#modsSummary, QFrame#profileSummary, QFrame#installSummary, QFrame#playTimeSummary { background: #1f262a; border: 0; border-radius: 10px; }
 QFrame#profileSummary QPushButton, QFrame#installSummary QPushButton { padding-left: 2px; padding-right: 2px; }
-QLabel#modsCountLabel, QLabel#exePathLabel { font-family: "Segoe UI Semibold"; font-size: 13pt; }
 QLabel#playTimeLabel { font-family: "Segoe UI Black"; font-size: 15pt; }
-QLabel#exePathLabel { font-size: 10.5pt; }
-QLabel#dependencyLabel, QLabel#playTimeDetail { color: #a6b0b6; font-size: 10pt; }
-QListWidget#activityList { background: transparent; border: 0; padding: 0; }
-QListWidget#activityList::item { padding: 8px 2px; border-bottom: 1px solid #2a3237; border-radius: 0; color: #d8dde0; }
-QListWidget#activityList::item:hover { background: transparent; }
+QLabel#dependencyLabel, QLabel#playTimeDetail { color: #a6b0b6; }
+QToolButton#photoPen { background: rgba(18, 22, 24, 215); border: 1px solid transparent; border-radius: 8px; padding: 0; }
+QToolButton#photoPen:hover { background: #ff7400; }
+QToolButton#photoPen:focus { border-color: #ff7400; }
+QListWidget#activityList::item { padding: 9px 10px; border-bottom: 1px solid #2a3237; border-radius: 0; }
 
 /* boxes to type in and pick from */
 QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox { background: #121618; border: 1px solid #3a444a; border-radius: 8px; padding: 7px 11px; min-height: 20px; selection-background-color: #8a4308; selection-color: #ffffff; }

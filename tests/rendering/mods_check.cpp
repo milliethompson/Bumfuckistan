@@ -8,6 +8,7 @@
 //  - the launcher's word (config.ini [mods] / --mod) wins over the saved choice at start.
 // Run with the working directory set to a folder with the front end's game data; it writes only to its temporary folder.
 #include "../../viewer/examples/pause_menu_host.hpp"
+#include "../../tools/deck_viewer/hdr_settings.hpp"
 #include "../../tools/deck_viewer/video_settings.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/assets/apt_renderer.hpp"
@@ -2573,6 +2574,32 @@ int main() {
             press(assets::FeInput::back);
             tick(60);
             check(!options->tabs() && has(u"Camera Angle"), "B on any tab: back to Video Settings");
+            { // ==== side bar ==== HDR's tab: the menu slides to the left edge, so the picture its rows set shows beside it; the other tabs stay in the pause menu's place
+                render::HdrSettings now{render::HdrMode::on};
+                registry.screens.push_back(hdr_settings::screen({[&] { return now; }, [] { return render::HdrState{}; }, [&](const render::HdrSettings& s, bool) { now = s; },
+                                                                 [](const char*, const std::string&, const char*) {}}));
+                ++registry.revision;
+                const auto span = [&] { // the drawn menu's left and right edge, clip
+                    std::vector<render::UiVertex> v;
+                    std::vector<render::UiBatch> b;
+                    for (int k = 0; k < 90; ++k) host->render_tabs_for_test(1. / 60., v, b);
+                    std::array<float, 2> x{2.f, -2.f};
+                    for (const auto& q : v) x = {std::min(x[0], q.position[0]), std::max(x[1], q.position[0])};
+                    return x;
+                };
+                open_page(0);
+                const auto before = span();
+                press(assets::FeInput::tab_previous);
+                const auto side = span();
+                check(options->host_screen_key() == "core:hdr/hdr" && options->side_bar_open() && side[0] >= -1.f && side[1] < -.05f && side[1] < before[1],
+                      "HDR's page stands on the left half of the screen");
+                press(assets::FeInput::tab_next);
+                const auto after = span();
+                check(options->host_screen_key() == "core:video/display" && std::abs(after[0] - before[0]) < .01f && std::abs(after[1] - before[1]) < .01f, "and Display is back in its own place");
+                press(assets::FeInput::back);
+                tick(60);
+                registry.remove_owner("core:hdr");
+            }
             for (int k = 0; k < 3 && options->is_open(); ++k) press(assets::FeInput::back);
             registry.remove_owner("core:video");
         }

@@ -403,6 +403,14 @@ struct Owner {
     explicit Owner(StockSettings settings) : s(std::move(settings)), feedback(s.feedback) {
         requests.initialize_player(); // Player 82DB3024, after the component ctor
     }
+    // ==== demo start ==== nothing of the last bail is left
+    void start_clean() {
+        state = {};
+        contact = {};
+        prediction = {};
+        com_lift = {};
+        skate_root.reset();
+    }
     const wo::Mode& mode(std::size_t physics_mode) const {
         if (physics_mode >= 5) throw std::runtime_error("Undefined wipeout physics mode");
         return s.modes[physics_mode];

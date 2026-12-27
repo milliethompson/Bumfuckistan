@@ -26,6 +26,8 @@ All HOST (Community Edition); nothing here is retail behaviour.
 - The **score** of a run, read from the script as its end state starts (SKATE3_PB_TRACE=1 runs, 2026-12-11; the script's variables at
   each state change are in the log):
   - 1-Up: `vars.RunBestScore` (1up_univ_01: 313.48, then 745.99).
+  - Points are cut to whole ones, as the score bar (hud_dpo.cpp) and the board (`geti`) do. Until 2026-12-26 they were rounded: 8 of 12 PB demos
+    were named one point over what the game showed. Those saved before keep their number, in the book and in the name.
   - Session Spot (CumulativeScoring): the DPO bar's A, the turn's total (cc_s3c_berm_turn: 22, then 125.4 from six lines; B is the best
     total).
   - plain Spot Battle: `vars.TopSequence`, the turn's best line: 0 as each turn starts (countdown -> challenge_running), the best line at
@@ -97,6 +99,28 @@ User, 2026-12-11: "a compare against ghost would be sick".
   built once a scene; one that does not build leaves the scene's own skater on the pair.
 - The look: opacity 0.5, TU3's ghost opacity (sub_8278C4D8's Sk8::Ghost; here the 4x4 dither of map.frag's look slot), and
   "PB <score>" over the hips (1.3 m, the online name tags' height) in the shxsta label's way (append_overhead_label).
+
+## Compare against (2026-12-26, HOST)
+
+User: "allow a user to download a demo if it exists, and then if it does let the user also do compare against where it show up in the PB
+section in a like a different way".
+
+- A **rival** is one run of another player per challenge, picked on the Leaderboards (docs/rendering/PAUSE_MENU.md). The book keeps it apart
+  from the runs (`Book::set_rival`, a `C` line with an R line's fields): no place, never the PB. Its key is the session's without the mode, so
+  Party Play and online share it. A build older than this drops `C` lines when it writes the file.
+- What it was on comes from the demo, not the site: `set spot` (mode, challenge, kind, title) and the map; a 1-Up's round from the site's
+  "(Round N)". A demo of free skate or the career has nothing to compare on and says so (`record_demo::rival`).
+- Its ticks (`record_demo::run_ticks`): a run starts on the tick that has both `hold 0` and `hud_timer t|...`: true of the start of all
+  43 PB demos of the user's book. Of the clip's runs the last one whose score bar (hud_dpo) reached the site's score, one point either way;
+  else the last one; with no round events the whole clip. Run over the user's 43 PB demos: 40 starts are the book's; the other three
+  runs had a Restart Challenge in them, which the book counted from the attempt given up.
+- Fixed with it: Restart Challenge starts the watched run anew (main.cpp `pb_frame`). Before, the ghost stayed away after it, and a PB
+  demo held the attempt given up as well.
+- In the list: an orange row at its score's place, VS where a place would be, the distance to the PB, a COMPARE tag; A watches it, X lets it go.
+  A challenge with only a rival is listed too.
+- The ghost: the rival's while it began within 10 m of the player's run and its file is there, else the player's own best; the label is the
+  player's name and score in orange.
+- ctests `record_demo_units`, `pb_book_units`, `records_page_units`.
 
 ## The overlay (viewer/examples/pb_overlay.hpp)
 
@@ -181,3 +205,9 @@ User: "make skate 2/ smokey demos extend demo into the 2s so you can see the rol
   (the run's end flush before the open-clip save). Other runs are as before (to = the run's end).
 - SKATE3_TEST_PB_DEMO uses the same rule. Hidden runs (free skate, hook at frame 900): San Vanelona "the clip 4 s (1758 to 1998)",
   2 s before the hook and 2 s after; University 2 s, saved at once.
+- **1-Up too** (2026-12-26, branch verify-run-only; user: "do the same for 1up"): Party Play and online (`s.type` "1-Up"). TU3's 1up script pins the
+  skater and takes the score as `end_run` starts, then waits 3 s before `setup_run` moves him (headless lab, 1up_univ_01: end_run 1555, setup_run 1736),
+  so nothing done in the tail counts and he is seen braking to a stop, as in the game. A failed online run waits 1 s and moves him 38 ticks later:
+  `History::until_teleport` ends every tail where the skater is moved. The run's own range in the book, and so the ghost, is unchanged. F10's
+  last run still ends with the run. RUN (hidden, solo, 1up_univ_01 with Better Party Play): two PBs, runs 243 to 1133 (a bail ended it) and 1668 to 2871, demos to
+  1253 and 2991, both verified. Not run: an online 1-Up.

@@ -2064,8 +2064,12 @@ the host told its lobby code, the second client's listing decoded and joined (HA
 - The server gives every game a six-digit code (100000 to 999999), told to its host only. `JoinByCode` joins private games too; five
   tries, then one per 5 s per address.
 - HOST: Host Actions' second line "Lobby Code: NNNNNN" (only there: a line on screen would give a private game away on a stream).
+- HOST: a Discord invite's secret is `s3ce:<game number>:<lobby code or 0>` (2026-12-26): the host's holds the code and joins by it, a guest's of a public
+  session holds the number only, a guest of a private one has no invite. tools/deck_viewer/README.md, `discord_presence.hpp`.
 - HOST: Sessions tab > Join By Code opens the search's `TextEntryPopup` over the map (`PauseMenuHost::open_lobby_code`). Keyboard, or
   pad: up / down change the last digit, right adds one, left erases, A joins once there are six, B goes back.
+- HOST (2026-12-26, branch `online-records`; user: "repurpose online team join by code"): the pause menu's dead Online Team row is the
+  same entry over the crossbar (`online_action` "OnlineTeam"; signed out it signs in first, `code_after_sign_in`). docs/rendering/PAUSE_MENU.md.
 - A session's description names its players and says when a Spot Battle or 1-Up takes joiners in.
 - The Sessions tab used to be filled only as the map opened, so a list that came in later showed at the next opening. Now the open map
   swaps in its new Sessions tab (`Session::sessions_heard`), the cursor kept on its row; not under details, a search or a typed entry.
@@ -2887,6 +2891,9 @@ manual zones have it set the same".
   dlc_dw_megacompund), so travel (`world_of` through the DLC free skates) and the session's map match. Keys as the base game's
   (`challenge_wire_key`). The Versus rows come from the catalogue like the base game's, in the type's list by title. Here 15 (Danny
   Way's park has no map here). Log: "ONLINE Skate 3 DLC games: <name> [<stem>] ...". The join prompt names the world.
+- **Black Box 1-Up (2026-12-26, branch `online-records`; user: "blackbox 1up is just not showing up online").** The Black Box park's
+  1up_bbpk_01 is AvailableOnline and in db.big itself, not in its pack (source 0), and the list took a base-game challenge only in the
+  three districts. Any online challenge whose world this install has a map of is listed now. Of all 493 it is the only one this adds.
 - **Manual boxes online.** online_challenge.hpp loads the challenge's manual boxes (sm::ChallengeDatabase::manual_boxes; research/
   PARTY_PLAY.md section 35) and tests the local player's tester base against them each tick: inside one, manuals keep the combo
   going, outside, the record's rule (off). Not Rock Blocks' two rows, not custom maps / Skate 1 / Skate 2 games. Log:

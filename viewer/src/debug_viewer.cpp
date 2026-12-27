@@ -1499,6 +1499,63 @@ struct DebugViewer::Impl {
     double offline_frame_seconds = 0.0;
     std::function<void(const Capture&)> frame_sink;
     bool sink_without_ui = false;
+    // ==== render layers ==== the part of the frame frame_sink gets, and where its masks go (set_offline_render)
+    render::Layer sink_layer = render::Layer::all;
+    std::function<void(const Capture&, const Capture&)> mask_sink;
+    Capture skater_mask, hud_mask, hud_on_white; // kept between frames, as offline_capture
+    // One more draw each, of the frame just presented (`shown`; world: `capture` holds it already): what lies over or beside the skater
+    // in the world (trails, markers, the look's overlay) belongs to the world, everything the renderer draws of him to the skater.
+    void draw_layers(const render::FrameParams& shown, Capture& capture) {
+        auto scene = shown;
+        scene.capture_only = true;
+        scene.inputs_taken = {};
+        scene.ui = {};
+        scene.screen_blur.enabled = false;
+        scene.scene_meter = false;
+        scene.clear_colour = {0.f, 0.f, 0.f};
+        scene.show_collision = scene.show_gizmos = false;
+        scene.debug_tested = scene.debug_on_top = {};
+        scene.ribbons = {}; scene.ribbon_batches = {}; scene.ribbon_splines = {}; scene.neon_paths = {};
+        scene.park_gizmo = {}; scene.park_labels = {}; scene.scene_overlay = {}; scene.backdrop = {};
+        scene.park_items.outline = false; scene.park_items.blur.enabled = false;
+        scene.bones = {}; scene.bone_indices = {};
+        scene.replay_fx.overlay_opacity = 0.f;
+        if (sink_layer == render::Layer::skater) {
+            auto q = scene;
+            q.layer = render::Layer::skater;
+            q.replay_fx.grain = 0.f; // (black stays black)
+            if (!renderer->draw_frame(q, &capture)) return;
+        }
+        auto mask = scene;
+        mask.layer = render::Layer::skater_mask;
+        mask.map_view = render::MapView::white; // no bloom, grade, depth of field, motion blur
+        mask.shadows.enabled = mask.deck_occlusion.enabled = false;
+        mask.world_shadow.pass = mask.world_shadow.draw = mask.park_shadow.draw = false;
+        mask.lens.tint[1] = 0.f; // the lens and the fisheye bend the mask as they bend the picture, without their vignettes
+        render::FrameParams::ReplayFx bend;
+        bend.enabled = shown.replay_fx.enabled;
+        bend.frame_aspect = shown.replay_fx.frame_aspect;
+        bend.fisheye = shown.replay_fx.fisheye;
+        bend.lens_tan = shown.replay_fx.lens_tan;
+        bend.lens_half = shown.replay_fx.lens_half;
+        bend.supersample = shown.replay_fx.supersample;
+        mask.replay_fx = bend;
+        auto hud = mask;
+        hud.layer = render::Layer::hud;
+        hud.show_map = hud.show_skater = hud.show_board = false;
+        hud.lens.enabled = hud.replay_fx.enabled = false;
+        hud.mirrored = false;
+        hud.ui = params.ui;
+        auto hud_white = hud;
+        hud_white.clear_colour = {1.f, 1.f, 1.f};
+        if (!renderer->draw_frame(mask, &skater_mask) || !renderer->draw_frame(hud, &hud_mask) || !renderer->draw_frame(hud_white, &hud_on_white)) return;
+        if (sink_layer == render::Layer::hud) capture = hud_mask;
+        for (std::size_t i = 0; i + 3 < hud_mask.rgba.size() && i + 3 < hud_on_white.rgba.size(); i += 4) { // coverage: what of the background does not show
+            int through = 0;
+            for (int c = 0; c < 3; ++c) through = std::max(through, int(hud_on_white.rgba[i + c]) - int(hud_mask.rgba[i + c]));
+            hud_mask.rgba[i] = hud_mask.rgba[i + 1] = hud_mask.rgba[i + 2] = static_cast<std::uint8_t>(std::clamp(255 - through, 0, 255));
+        }
+    }
     std::optional<std::string> offline_stream_gave_up;
     std::unique_ptr<blend_export::Recorder> blend_recorder; // ==== blend export ==== (options.blend_export) and the clip's drawn map triangles
     std::vector<std::uint8_t> blend_drawn_opaque, blend_drawn_blend;
@@ -1557,6 +1614,7 @@ struct DebugViewer::Impl {
     bool cameraman = false; // ==== cameraman ==== set_cameraman: the fisheye final pass in play
     bool cameraman_logged = false;
     std::optional<render::FrameParams::ReplayFx> replay_fx; // ==== replay studio ==== set_replay_fx (one frame)
+    render::MapBend map_bend; // ==== map bend ==== set_map_bend (one frame)
     float host_bloom_medium = 1.f, host_bloom_fine = 1.f;     // ==== Realistic Mod ==== set_host_bloom
     std::array<float, 3> host_lens{1.f, 1.f, 1.f};             // ==== Realistic Mod ==== set_host_lens (x lens_warp)
     std::optional<std::array<float, 3>> lens_warp; // ==== Party Play ==== postfx/main's fisheye warp (the fisheye pass's f_Fisheye_Warp)
@@ -5208,6 +5266,31 @@ struct DebugViewer::Impl {
             q.bloom.medium = params.bloom.medium * host_bloom_medium;
             q.bloom.fine = params.bloom.fine * host_bloom_fine;
         }
+        // HOST diagnostic (hidden test runs): SKATE3_MAP_BEND=<shape>,<amount>,<direction>,<start>,<size>,<spikes> bends every frame round the skater.
+        // Several of them (';' between) with SKATE3_MAP_BEND_SHOTS=<folder>: from the map's frame 600 on, 30 frames each, its picture in <folder>/<k>.png
+        static const std::vector<render::MapBendSettings> forced_bends = [] {
+            std::vector<render::MapBendSettings> out;
+            char* v = nullptr; std::size_t n = 0;
+            if (_dupenv_s(&v, &n, "SKATE3_MAP_BEND") == 0 && v) {
+                std::istringstream list(v);
+                for (std::string one; std::getline(list, one, ';');)
+                    if (render::MapBendSettings b; sscanf_s(one.c_str(), "%d,%f,%f,%f,%f,%f", &b.shape, &b.amount, &b.direction, &b.start, &b.size, &b.spikes) >= 2) out.push_back(b);
+            }
+            std::free(v);
+            return out;
+        }();
+        if (!forced_bends.empty() && !map_bend.on() && params.show_map) {
+            static std::uint64_t drawn = 0; // (the loading screens have no map)
+            ++drawn;
+            static const std::string shots = [] { char* v = nullptr; std::size_t n = 0; std::string s; if (_dupenv_s(&v, &n, "SKATE3_MAP_BEND_SHOTS") == 0 && v) s = v; std::free(v); return s; }();
+            const std::uint64_t at = shots.empty() || drawn < 600 ? 0 : (drawn - 600) / 30;
+            if (!shots.empty() && drawn >= 600 && at < forced_bends.size() && (drawn - 600) % 30 == 28) pending_screenshot = std::filesystem::path(shots) / (std::to_string(at) + ".png");
+            map_bend = render::map_bend(forced_bends[static_cast<std::size_t>(std::min<std::uint64_t>(at, forced_bends.size() - 1))], params.has_stream_focus ? params.stream_focus : params.camera_position);
+        }
+        if (const auto bend = std::exchange(map_bend, {}); !photo_frame && bend.on()) { // ==== map bend ==== this frame only (set_map_bend)
+            auto& q = photo_params ? *photo_params : photo_params.emplace(params); // a copy: `params` persists
+            q.map_bend = bend;
+        }
         if (!photo_frame && replay_fx) { // ==== replay studio ==== the reworked Replay Editor's look, this frame only (set_replay_fx)
             auto& q = photo_params ? *photo_params : photo_params.emplace(params); // a copy: `params` persists
             q.replay_fx = *std::exchange(replay_fx, std::nullopt);
@@ -5330,10 +5413,15 @@ struct DebugViewer::Impl {
             }
         }
         const bool dump_presented = !present_dump.folder.empty();
-        if (((pending_capture && capture_without_ui) || (frame_sink && sink_without_ui)) && !photo_frame && !presentation_held) { // the scene alone, this frame only
+        const bool world_only = frame_sink && sink_layer == render::Layer::world; // ==== render layers ====
+        if (((pending_capture && capture_without_ui) || (frame_sink && sink_without_ui) || world_only) && !photo_frame && !presentation_held) { // the scene alone, this frame only
             auto& q = photo_params ? *photo_params : photo_params.emplace(params); // a copy: `params` persists
             q.ui = {};
             q.screen_blur.enabled = false;
+            if (world_only) {
+                q.layer = render::Layer::world;
+                q.bones = {}; q.bone_indices = {};
+            }
         }
         // The renderer takes this frame's posed_board changes in every draw call below; a held presentation draws nothing and keeps them.
         const bool board_taken = (photo_frame && photo_params) || !presentation_held;
@@ -5396,9 +5484,15 @@ struct DebugViewer::Impl {
             }
             if (pending_capture) { capture_without_ui = false; capture_cube = false; std::exchange(pending_capture, {})(capture); }
             if (frame_sink) { // ==== demo render ==== this frame of the video (==== lens supersample ==== at its own size)
-                if (lens_video_size.width && capture.width == 2 * lens_video_size.width && capture.height == 2 * lens_video_size.height) halve_capture(capture);
+                if (sink_layer != render::Layer::all) draw_layers(photo_params ? *photo_params : params, capture); // ==== render layers ====
+                const auto own_size = [&](Capture& c) {
+                    if (lens_video_size.width && c.width == 2 * lens_video_size.width && c.height == 2 * lens_video_size.height) halve_capture(c);
+                };
+                own_size(capture);
+                if (sink_layer != render::Layer::all) own_size(skater_mask), own_size(hud_mask);
                 lens_video_size = {};
                 frame_sink(capture);
+                if (sink_layer != render::Layer::all && mask_sink) mask_sink(skater_mask, hud_mask);
             }
             if (last_frame) window->close();
         }
@@ -6154,10 +6248,13 @@ std::optional<render::GlowPaintHit> DebugViewer::pick_paint_texture(const render
     return impl_->glow_picker->pick(ray);
 }
 void DebugViewer::request_screenshot(std::filesystem::path p) { impl_->pending_screenshot = std::move(p); }
-void DebugViewer::set_offline_render(double frame_seconds, std::function<void(const render::Capture&)> sink, bool without_ui) {
+void DebugViewer::set_offline_render(double frame_seconds, std::function<void(const render::Capture&)> sink, bool without_ui, render::Layer layer,
+                                     std::function<void(const render::Capture&, const render::Capture&)> masks) {
     impl_->offline_frame_seconds = frame_seconds > 0.0 ? frame_seconds : 0.0;
     impl_->frame_sink = frame_seconds > 0.0 ? std::move(sink) : std::function<void(const render::Capture&)>{};
     impl_->sink_without_ui = without_ui;
+    impl_->sink_layer = impl_->frame_sink ? layer : render::Layer::all;
+    impl_->mask_sink = std::move(masks);
     impl_->offline_stream_gave_up.reset();
 }
 void DebugViewer::request_capture(std::function<void(const render::Capture&)> done, bool without_ui, bool reflect_cube) {
@@ -6267,6 +6364,8 @@ std::vector<std::string> DebugViewer::finish_blend_export(unsigned fps, unsigned
 }
 void DebugViewer::set_replay_look(std::optional<ReplayLook> look) { impl_->replay_look = std::move(look); } // ==== replay-camera-menu ====
 void DebugViewer::set_cameraman(bool on) { impl_->cameraman = on; } // ==== cameraman ====
+void DebugViewer::set_map_bend(const render::MapBend& bend) { impl_->map_bend = bend; } // ==== map bend ====
+bool DebugViewer::map_bend_ready() const { return impl_->renderer && impl_->renderer->map_bend_ready(); }
 void DebugViewer::set_replay_fx(std::optional<render::FrameParams::ReplayFx> fx) { impl_->replay_fx = fx; } // ==== replay studio ====
 void DebugViewer::set_host_bloom(float medium, float fine) { impl_->host_bloom_medium = medium; impl_->host_bloom_fine = fine; } // ==== Realistic Mod ====
 void DebugViewer::set_host_lens(float lens_fov, float distortion, float fisheye) { impl_->host_lens = {lens_fov, distortion, fisheye}; } // ==== Realistic Mod ====
