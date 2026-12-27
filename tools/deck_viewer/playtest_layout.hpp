@@ -663,7 +663,9 @@ inline std::vector<std::string> arguments(const Layout& l, int argc, char** argv
                                   // launcher/backend/hd_textures.py; assets/hd_textures.hpp)
                                   "--hd-textures-dir", u8(l.gamedata / "hd_textures"),
                                   // ==== Custom Font ==== the fonts the Custom Font mod lists (and where a dropped font is copied)
-                                  "--fonts-dir", u8(l.gamedata / "fonts")};
+                                  "--fonts-dir", u8(l.gamedata / "fonts"),
+                                  // ==== Custom Music ==== the music the Custom Music mod lists (gamedata\music, subfolders count)
+                                  "--music-dir", u8(l.gamedata / "music")};
     // gamedata\config.ini, unless the start names its own (a .TESTING_BUILDS launcher passes the shared one).
     bool own_config = false;
     for (int i = 1; i < argc; ++i) own_config = own_config || std::string_view(argv[i]) == "--config";

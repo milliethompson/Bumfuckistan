@@ -285,6 +285,8 @@ public:
     void set_paused(bool paused) { std::lock_guard lock(mutex_); paused_ = paused; }
     bool failed() const { return failed_.load(); }
     Stats stats() const { std::lock_guard lock(mutex_); return stats_; }
+    // The fixed output rate every queued piece is resampled to (custom_music.hpp decodes to this).
+    std::uint32_t rate() const { return rate_; }
     // The music's level as SFXObj_VU reads it from the Music Master's VuMeter (see render).
     float vu() const { return vu_.load(std::memory_order_relaxed); }
 

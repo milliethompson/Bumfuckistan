@@ -137,6 +137,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "plugin_host.hpp" // ==== plugins ==== plugin mods: code from a .sce (First Person Bhop), docs/MODDING.md "Plugin mods"
 #include "skate3/modding/mod_manager.hpp"   // HOST: the Community Edition mods (docs/MODDING.md)
 #include "skate3/modding/windows_media.hpp" // HOST: the Media Controls mod's connection to Windows' media session
+#include "skate3/modding/custom_music.hpp"  // ==== custom music ==== the Custom Music mod's on / off / rescan (builtin_mods.cpp sets it)
 #include "skate3/modding/realistic_mod.hpp" // HOST: the Realistic Mod's request (Skater XL-style physics, docs/MODDING.md)
 #include "skate3/modding/pb_leaderboard.hpp" // ==== PB Leaderboard ==== the mod page's Open PB Leaderboard
 #include "record_demo.hpp" // ==== Leaderboards: demos ==== a run of SKATE.RECORDS as the PB list's rival
@@ -3428,6 +3429,26 @@ std::unique_ptr<skate3::input::pad::Manager> g_pads;
 // current scene's pause-menu host, whose localization supplies the song names.
 static std::unique_ptr<viewer::audio::MusicSystem> music_system;
 static viewer::host::PauseMenuHost* music_menu=nullptr;
+// ==== custom music ==== the Custom Music mod's folder (modding/custom_music.hpp), scanned into the music system while the
+// mod is on: its songs join the static list (the Music Player lists and plays them), off removes them, the mod's Rescan row
+// scans again. File-static like music_system itself, so the scene setup and the frame loop both reach it; --music-dir sets
+// the folder (the playtest layout passes gamedata\music, a dev run defaults to local\music).
+static std::filesystem::path custom_music_dir = std::filesystem::path("local") / "music";
+static bool custom_music_on = false;
+static std::uint32_t custom_music_rescan = 0;
+static void sync_custom_music() {
+    if (!music_system) return;
+    const auto cm = skate3::modding::custom_music();
+    if (cm.on == custom_music_on && cm.rescan == custom_music_rescan) return;
+    custom_music_on = cm.on; custom_music_rescan = cm.rescan;
+    if (!cm.on) { music_system->clear_custom_songs(); auto s = cm; s.song_count = 0; skate3::modding::set_custom_music(s); return; }
+    std::error_code ec; skate3::io::create_directories(custom_music_dir, ec); // the folder players put music in
+    music_system->clear_custom_songs(); // a rescan replaces, so its ids cannot collide with the previous scan's
+    std::vector<std::uint32_t> taken;
+    for (std::size_t i = 1; i < music_system->songs().size(); ++i) taken.push_back(music_system->songs()[i].id); // the retail ids
+    music_system->set_custom_songs(viewer::audio::scan_custom_music(custom_music_dir, taken));
+    auto s = cm; s.song_count = music_system->custom_song_count(); skate3::modding::set_custom_music(s);
+}
 // ==== loading times ==== LOAD_TIMING lines: each run_viewer (a scene: launch, travel, the set, ...) from its request to its first frame
 const auto g_process_start=std::chrono::steady_clock::now();
 int g_load_run=0;
@@ -4643,6 +4664,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(arg=="--plugins-dir"&&i+1<argc){plugin_dirs.emplace_back(argv[++i]);continue;} // ==== plugins ==== a folder of plugin mods
             if(arg=="--hd-textures-dir"&&i+1<argc){++i;continue;} // ==== HD textures ==== read at the start of deck_viewer_main
             if(arg=="--fonts-dir"&&i+1<argc){assets::set_fonts_dir(argv[++i]);continue;} // ==== Custom Font ==== the fonts folder the mod lists (playtest: gamedata\fonts)
+            if(arg=="--music-dir"&&i+1<argc){custom_music_dir=argv[++i];continue;} // ==== Custom Music ==== the music folder the mod scans (playtest: gamedata\music)
             if(arg=="--weather-strike"&&i+1<argc){ // ==== weather ==== SECONDS[,METRES[,DEGREES]]
                 const std::string v=argv[++i];WeatherStrikeArg w;char c1=0,c2=0;std::istringstream in(v);in>>w.at;
                 if(in>>c1)in>>w.distance;if(in>>c2)in>>w.degrees;
@@ -8214,7 +8236,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(music_system){const auto i=music_system->song_info(id);s={i.artist,i.title,i.album};}return s;},
                 [](std::uint32_t id){if(music_system)music_system->play_player_song(id);},
                 [](int step){if(music_system){if(step>0)music_system->play_next();else music_system->play_prev();}},
-                []{return music_system?music_system->current_song_id():0u;}};
+                []{return music_system?music_system->current_song_id():0u;},
+                [](std::uint32_t id){return music_system&&music_system->is_custom_song(id);}}; // ==== custom music ==== the Y filter's custom ids
             if(!music_system){
                 const auto music_decoded=viewer::host::resolve_demo_asset("private/game-audio/music");
                 const auto music_dir=options.game_big_dir->parent_path()/"audio/music";
@@ -8226,6 +8249,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     }catch(const std::exception& e){std::cerr<<"MUSIC unavailable: "<<e.what()<<'\n';}
                 }else std::cout<<"MUSIC unavailable: needs "<<music_decoded.string()<<" (tools/prepare_audio.py --only music), audio/music/ipod.mpf and the TU3 image (your default.xex + TU3)\n";
             }
+            // ==== custom music ==== the Custom Music mod's folder (modding/custom_music.hpp): the mod publishes on / off /
+            // rescan, sync_custom_music (file-static, beside music_system) reads them — once here, then once a frame.
+            {auto s=skate3::modding::custom_music();s.folder=custom_music_dir.string();skate3::modding::set_custom_music(s);}
+            sync_custom_music();
         }
         if(options.loading_tick)options.loading_tick();
         bool menu_overlays_hidden=false;
@@ -19147,6 +19174,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(want&&!wm::is_open())wm::open(!options.hidden||media_send_arg);
                 else if(!want&&wm::is_open())wm::close();
                 for(const auto& line:wm::take_log())std::cout<<line<<'\n';
+            }
+            { // ==== custom music ==== the Custom Music mod switched on / off or asked for a rescan (sync_custom_music scans)
+                sync_custom_music();
             }
             if (menu && menu->cas_open() && assets::local_cas_graphics_enabled() && viewer.key_pressed(VK_DELETE)) menu->create_skater()->delete_highlighted_logo();
             { // HOST diagnostic (SKATE3_FRAME_PROFILE): the frame = top of the loop to the next top

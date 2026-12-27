@@ -5,6 +5,7 @@
 // player's settings carry over.
 #include "skate3/modding/mod_manager.hpp"
 #include "skate3/modding/windows_media.hpp"
+#include "skate3/modding/custom_music.hpp"
 #include "skate3/modding/realistic_mod.hpp"
 #include "skate3/modding/pb_leaderboard.hpp"
 #include "lamp_lists.hpp"
@@ -3385,6 +3386,58 @@ private:
     }
 };
 
+// ==== Custom Music ==== (viewer/src/custom_music.hpp; docs/MODDING.md "Custom Music") the player's own songs in the
+// Music Player. User, 2026-12-27: "do u think it would be possible to use custom music in bumfuckistan as a new feature
+// like u put ur stuff into /gamedata/music or a subfolder of that music folder and u'll be able to listen to it ingame,
+// and it also uses like embedded tags for the song name and artist n stuff". From the questions: mp3 / flac / aiff / ogg
+// / wav and the other common formats, mixed into the Music Player's list with a Y filter (all / retail / custom) beside
+// the Tab search, as a built-in switchable mod. The game (main.cpp) owns the scan and the playback: the mod publishes
+// on / off and the Rescan request (custom_music.hpp), and shows the folder and the song count.
+class CustomMusic final : public Mod {
+public:
+    void start() override {
+        auto s = custom_music();
+        s.on = true;
+        set_custom_music(s);
+        std::vector<assets::HostSettingRow> rows;
+        assets::HostSettingRow count;
+        count.title_now = [] { return "Songs found: " + std::to_string(custom_music().song_count); };
+        count.label = true;
+        rows.push_back(std::move(count));
+        assets::HostSettingRow rescan;
+        rescan.title = "Rescan the music folder";
+        rescan.activate = [] {
+            auto s = custom_music();
+            ++s.rescan;
+            set_custom_music(s);
+        };
+        rows.push_back(std::move(rescan));
+        assets::HostSettingRow folder;
+        folder.title_now = [] {
+            const auto& f = custom_music().folder;
+            return "Put music files in " + (f.empty() ? std::string("the music folder (--music-dir)") : f) +
+                   " (subfolders count): .mp3, .flac, .ogg, .wav, .aiff, and .m4a / .wma / .opus through Windows' codecs";
+        };
+        folder.label = true;
+        rows.push_back(std::move(folder));
+        assets::HostSettingRow tags;
+        tags.title = "Song names and artists come from the files' embedded tags, else the file name (\"Artist - Title.mp3\").";
+        tags.label = true;
+        rows.push_back(std::move(tags));
+        assets::HostSettingRow where;
+        where.title = "They play in Options > Music Player (Playlist mode): Y filters all / retail / custom, Tab searches.";
+        where.label = true;
+        rows.push_back(std::move(where));
+        screens.push_back(screen("custom-music", "Custom Music", std::move(rows)));
+    }
+    void stop() override {
+        auto s = custom_music();
+        s.on = false;
+        s.song_count = 0;
+        set_custom_music(s);
+    }
+};
+
 // ==== HUD Style ==== (assets/hud_style.hpp; research/modding/HUD_STYLE.md) Skate 3's, Skate 2's or Skate 1's HUD. User, 2026-12-09:
 // "insode hud mods add a section to switch between skate 3/2/1 uis, keep the pause menu skate 3 just the HUD". One of HUD Options'
 // mods (beside HUD Colours and Movable HUD). Storage: game ("skate3" / "skate2" / "skate1"). The other games' HUDs are read from the
@@ -3743,6 +3796,12 @@ const std::vector<Entry>& entries() {
             "then pick them under Custom Logos, or drop one while an item is highlighted to make it that item's whole texture. GIFs and MP4s (H.264, or AV1 with Windows' AV1 Video Extension) play. The pictures are "
             "tattoos too (Custom Tattoos), and other players online see them. Also adds Control Settings > Mouse Lock.",
             make_mod<CustomLogos>);
+        add("custom-music", "custom_music", "Custom Music", "1.0.0",
+            "Your own music in the game's Music Player: put .mp3, .flac, .ogg, .wav, .aiff files (and .m4a / .wma / .opus "
+            "through Windows' codecs) in gamedata\\\\music (or a subfolder), and they are listed beside the retail soundtrack "
+            "with their embedded tags for song and artist (else the file name). Y in the Music Player filters all / retail / "
+            "custom, Tab searches. Off: only the retail soundtrack. Game Settings > Mods > Custom Music.",
+            make_mod<CustomMusic>);
         add("graphics-overhaul", "graphics_overhaul", "Graphics Overhaul", "1.13.0",
             "Dynamic lighting and shadows, custom HDRI skies (drop an .hdr or .exr on the game), street lamps that light up at night, live "
             "reflections, a sea shader for the harbours, skin that scatters light, challenge arrows as glowing neon tubes, a street lamp "

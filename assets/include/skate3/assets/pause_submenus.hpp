@@ -202,7 +202,7 @@ private:
 };
 
 // Options > Music Player: musicplayer/musicplayertest.swf (FE state 26): volume, Interactive / Playlist mode, the song
-// list with on/off and the playing song. No audio plays yet: it edits the settings the music system reads.
+// list with on/off and the playing song. The music system plays what the settings say (MusicSystem in the host).
 // The music system's side of the Music Player (MusicPlayerCmdTranslator natives that reach Sk8::Audio::MusicSystem),
 // supplied by the host. Any member may be empty (no music system): the screen then only edits GameSettings.
 struct MusicPlayerBackend {
@@ -211,6 +211,9 @@ struct MusicPlayerBackend {
     std::function<void(std::uint32_t)> play;                            // Play: cMsgStartMusicPlayerSong
     std::function<void(int)> step;                                      // PlayNextSong (+1) / PlayPrevSong (-1)
     std::function<std::uint32_t()> current_song;                        // GetCurrentSongId (0 outside the player state)
+    // ==== custom music ==== HOST: which ids are the player's own files (custom_music.hpp). Empty: no custom songs,
+    // and the Y filter cycle is inert.
+    std::function<bool(std::uint32_t)> is_custom;
 };
 class MusicPlayerScreen final : public RetailScreen, public MenuSearch {
 public:
@@ -238,7 +241,9 @@ private:
     int tab_ = 0, highlighted_ = 0;
     bool edit_ = false;
     std::string search_;              // ==== menu search ====
-    std::vector<std::size_t> shown_;  // the listed songs (indices into songs): all of them, or the search's
+    // ==== custom music ==== the Y filter: 0 all songs, 1 retail only, 2 custom only (cycled on the playlist tab)
+    int filter_ = 0;
+    std::vector<std::size_t> shown_;  // the listed songs (indices into songs): all of them, or the search's / filter's
     std::vector<std::size_t> matching(const std::string& words) const;
     std::size_t song_at(int row) const { return row >= 0 && static_cast<std::size_t>(row) < shown_.size() ? shown_[static_cast<std::size_t>(row)] : songs.size(); }
 };

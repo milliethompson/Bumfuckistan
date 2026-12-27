@@ -33,6 +33,7 @@
 #include "skate3/io/long_path.hpp"
 #include "music_stream.hpp"
 #include "path_mpf.hpp"
+#include "custom_music.hpp" // ==== custom music ==== the player's own songs (custom_music.hpp), appended to the static list
 
 #include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/assets/pause_submenus.hpp"
@@ -136,6 +137,12 @@ public:
     }
     MusicSongInfo song_info(std::uint32_t id) const {
         MusicSongInfo info{u"Unknown Artist", u"Unknown Title", u"Unknown Album"}; // TU3 "#Unknown ..." (# = literal text)
+        if (const auto* custom = find_custom(id)) { // ==== custom music ==== the file's own tags
+            info.artist = custom->info.artist.empty() ? u"Unknown Artist" : custom->info.artist;
+            info.title = custom->info.title.empty() ? u"Unknown Title" : custom->info.title;
+            info.album = custom->info.album.empty() ? u" " : custom->info.album;
+            return info;
+        }
         const int k = song_index(id);
         if (!k || !localize_) return info;
         std::string base = "IPOD_" + ipod_songs_[static_cast<std::size_t>(k)].name;
@@ -145,6 +152,32 @@ public:
         if (auto s = localize_(base + "_ALBUM")) info.album = *s; else info.album = u" "; // TU3 "# "
         return info;
     }
+
+    // ==== custom music ==== the player's own songs from the music folder (custom_music.hpp). Appended to the static
+    // song list after the retail IPOD entries, so the Music Player lists them, the playlist settings carry their ids
+    // and the chyron shows their tags. They play in the Music Player state only: the retail world / challenge / race
+    // playlists (aud_playlists in db.big) never reference their ids. PROVISIONAL (host): TU3 has no custom folder.
+    void set_custom_songs(std::vector<CustomSong> songs) {
+        clear_custom_songs(); // a rescan replaces: the ids must not collide with the previous scan's
+        custom_songs_ = std::move(songs);
+        for (const auto& s : custom_songs_) {
+            Song entry;
+            entry.id = s.id;
+            entry.name = s.relative; // unique; the retail names key the localize text, custom songs carry their tags
+            ipod_songs_.push_back(std::move(entry));
+        }
+        std::cout << "MUSIC custom: " << custom_songs_.size() << " player song(s) appended to the static list\n";
+    }
+    // ==== custom music ==== the mod switched off (or a rescan starts): the appended entries come off the static list.
+    void clear_custom_songs() {
+        if (custom_songs_.empty() && !custom_) return;
+        if (custom_) reset_stream(); // a custom song playing stops (PROVISIONAL: the player state stays silent until the next pick)
+        ipod_songs_.resize(ipod_songs_.size() - custom_songs_.size());
+        custom_songs_.clear();
+        std::cout << "MUSIC custom: songs removed from the static list\n";
+    }
+    bool is_custom_song(std::uint32_t id) const { return find_custom(id) != nullptr; }
+    std::size_t custom_song_count() const { return custom_songs_.size(); }
 
     // ---- the Music Player (profile) state
     Player& player() { return player_; }
@@ -501,7 +534,7 @@ public:
     }
     int vol_type() const { return state_ == kPlayer ? 6 : state_ == kChallenge ? 2 : state_ == kRace ? 1 : on_world_ ? 3 : 5; } // GetMusicVolType: player -> MusicPlayer, 8 -> Contest, 6 -> Race, DJ 3
     // SFXObj_Music in5: music really playing (mEnableMusic and a PATH node).
-    bool playing() const { return song_id_ && !paused_ && node_ >= 0; }
+    bool playing() const { return song_id_ && !paused_ && (node_ >= 0 || custom_); }
     bool heard() const { return playing() && last_gain_ > 0.f; } // (not muted by its slider, the Media Controls mod or a fade)
     // The song that started since the last call (the chyron / Music Player refresh).
     std::optional<std::uint32_t> take_song_started() { return std::exchange(started_, std::nullopt); }
@@ -517,6 +550,15 @@ private:
     Localize localize_;
     MpfProject ipod_;
     std::vector<Song> ipod_songs_, dj_songs_;
+    // ==== custom music ==== the player's own songs and the one playing (decoded pieces fed by pump())
+    std::vector<CustomSong> custom_songs_;
+    bool custom_{};
+    std::vector<std::shared_ptr<const MusicPcm>> customPieces_;
+    std::size_t customNext_{};
+    const CustomSong* find_custom(std::uint32_t id) const {
+        for (const auto& s : custom_songs_) if (s.id == id) return &s;
+        return nullptr;
+    }
     Playlist ipod_playlist_;
     Player player_;
     std::unique_ptr<MusicStream> stream_;
@@ -692,6 +734,25 @@ private:
     void start_song(std::uint32_t id, float volume) {
         const int k = song_index(id);
         if (!k) { song_id_ = 0; return; }
+        if (const auto* custom = find_custom(id)) { // ==== custom music ==== no MPF track: the decoded file itself
+            stream_->clear();
+            on_game_ = false;
+            on_world_ = false;
+            custom_ = true;
+            customPieces_ = decode_custom_song(*custom, stream_->rate());
+            customNext_ = 0;
+            song_id_ = id;
+            if (volume > 0.f) song_volume_ = volume;
+            node_ = -1; // no PATH node: pump() feeds the decoded pieces, song_over() waits for the queue to drain
+            last_gain_ = -1.f;
+            started_ = id;
+            std::cout << "MUSIC custom song " << custom->relative << " (" << std::hex << id << std::dec << ") state " << state_
+                      << " volume " << song_volume_ << " (" << customPieces_.size() << " pieces)\n";
+            pump();
+            return;
+        }
+        custom_ = false;
+        customPieces_.clear();
         const auto start = ipod_.nth_start(1, static_cast<std::uint32_t>(k));
         if (!start) { song_id_ = 0; return; }
         stream_->clear();
@@ -707,6 +768,13 @@ private:
     }
     // The PATH track: keep one sample queued beyond the one playing.
     void pump() {
+        // ==== custom music ==== the decoded file's pieces, fed with the same look-ahead as a PATH track
+        if (custom_) {
+            const auto enough = [&] { return stream_->queued() >= 2 && stream_->frames_ahead() >= 44100u * 7u / 2u; };
+            while (customNext_ < customPieces_.size() && !enough())
+                stream_->queue({customPieces_[customNext_++], ++queued_tag_});
+            return;
+        }
         const MpfProject& project = on_game_ ? game_ : on_world_ ? world_ : ipod_;
         const char* set = on_game_ ? "game" : on_world_ ? "world" : "ipod";
         int guard = 0;
@@ -748,7 +816,7 @@ private:
             node_ = next && *next < project.nodes().size() ? *next : -1;
         }
     }
-    bool song_over() const { return song_id_ && node_ < 0 && stream_->queued() == 0; }
+    bool song_over() const { return song_id_ && node_ < 0 && stream_->queued() == 0 && (!custom_ || customNext_ >= customPieces_.size()); }
     void pause(bool hard) {
         if (paused_) return;
         paused_ = true;
@@ -763,6 +831,7 @@ private:
     void reset_stream() {
         stream_->clear();
         song_id_ = 0; node_ = -1; on_world_ = false; on_game_ = false; controller_ = 0; repeat_node_ = -1;
+        custom_ = false; customPieces_.clear(); customNext_ = 0;
         paused_ = false;
         stream_->set_pitch(1.f, kPitchRamp);
     }

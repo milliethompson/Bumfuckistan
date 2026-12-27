@@ -45,10 +45,12 @@ add_custom_command(
   COMMENT "assemble_demo.py -> demo_blend_assembler.cpp"
   VERBATIM)
 add_library(skate3_debug_viewer STATIC src/debug_viewer.cpp src/retail_shadows.cpp src/retail_world.cpp src/character_scene_lighting.cpp src/win32_window.cpp
-            src/custom_map_world.cpp src/map_pack.cpp "${SKATE3_MAP_EXPORTER_SOURCE}" src/blend_export.cpp "${SKATE3_DEMO_ASSEMBLER_SOURCE}")
+            src/custom_map_world.cpp src/map_pack.cpp "${SKATE3_MAP_EXPORTER_SOURCE}" src/blend_export.cpp "${SKATE3_DEMO_ASSEMBLER_SOURCE}"
+            src/custom_music.cpp src/custom_music_decoders.cpp src/custom_music_mf.cpp) # ==== custom music ==== the player's own songs (custom_music.hpp)
 # ==== map packs ==== (src/map_pack.cpp) sealed with Windows' own crypto and compressed with its own compression
 if(WIN32)
   target_link_libraries(skate3_debug_viewer PUBLIC bcrypt Cabinet)
+  target_link_libraries(skate3_debug_viewer PRIVATE mfplat mfreadwrite mfuuid ole32) # custom_music_mf.cpp: Media Foundation fallback decoder
 endif()
 # ==== map packs ==== an export built by hand, packed with a test key and read back; changed packs refused; the BC encoder.
 add_executable(skate3_map_pack_tests tests/map_pack_tests.cpp)

@@ -94,6 +94,17 @@ if(BUILD_TESTING)
     target_compile_options(skate3_long_path_tests PRIVATE /W4 /WX /permissive-)
     target_compile_options(skate3_long_paths_check PRIVATE /W4 /WX /permissive-)
   endif()
+  # ==== custom music ==== tag parsers, filename fallback, id stability, the folder scan and the in-repo decoders,
+  # on synthesised files (tests/custom_music_tests.cpp; stb_vorbis comes from tests/custom_music_stb.cpp here,
+  # the deck viewer gets it from weather_sounds.cpp)
+  add_executable(skate3_custom_music_tests tests/custom_music_tests.cpp tests/custom_music_stb.cpp
+    viewer/src/custom_music.cpp viewer/src/custom_music_decoders.cpp viewer/src/custom_music_mf.cpp)
+  target_include_directories(skate3_custom_music_tests PRIVATE viewer/src)
+  if(WIN32)
+    target_compile_definitions(skate3_custom_music_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(skate3_custom_music_tests PRIVATE mfplat mfreadwrite mfuuid ole32) # custom_music_mf.cpp
+  endif()
+  add_test(NAME custom_music_tags COMMAND skate3_custom_music_tests)
   add_executable(skate3_pad_input_tests tests/pad_input_tests.cpp)
   target_link_libraries(skate3_pad_input_tests PRIVATE skate3_pad_input)
   add_test(NAME pad_input_rpcs3_configs COMMAND skate3_pad_input_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/input_configs")

@@ -668,12 +668,17 @@ void MusicPlayerScreen::load() {
     std::sort(sorted.begin(), sorted.end()); std::sort(all.begin(), all.end());
     if (sorted != all || settings_.music_count <= 0 || settings_.music_count > static_cast<int>(songs.size())) restore();
     search_.clear(); // ==== menu search ==== every open starts unfiltered
+    filter_ = 0;     // ==== custom music ==== and un-filtered
     shown_ = matching({});
 }
 std::vector<std::size_t> MusicPlayerScreen::matching(const std::string& words) const {
     const auto want = search_words(words);
     std::vector<std::size_t> out;
     for (std::size_t i = 0; i < songs.size(); ++i) {
+        // ==== custom music ==== the Y filter (0 all, 1 retail only, 2 custom only)
+        const bool custom = backend_ && backend_->is_custom && backend_->is_custom(songs[i]);
+        if (filter_ == 1 && custom) continue;
+        if (filter_ == 2 && !custom) continue;
         if (!want.empty()) {
             std::u16string text = u"Unknown Artist Unknown Title Unknown Album"; // (as GetSongInfo shows a song without the music system)
             if (backend_ && backend_->song_info) { text.clear(); for (const auto& part : backend_->song_info(songs[i])) text += part + u" "; }
@@ -768,6 +773,20 @@ bool MusicPlayerScreen::on_input(FeInput in) { // ReceiveInput 0x8260B6F0
             queue_state(63);
         }
         return false;
+    case FeInput::legend: // ==== custom music ==== Y on the playlist tab: cycle the song filter (all / retail / custom)
+        if (tab_ == 1 && backend_ && backend_->is_custom) {
+            filter_ = (filter_ + 1) % 3;
+            shown_ = matching(search_);
+            highlighted_ = 0;
+            play_sound("FE sound 0x38C118E1");
+            static constexpr std::array<std::string_view, 3> kNames{"all songs", "retail only", "custom only"};
+            events.push_back("music filter " + std::string(kNames[static_cast<std::size_t>(filter_)]) + ": " +
+                             std::to_string(shown_.size()) + " songs");
+            queue_state(63); // the movie rebuilds the list from GetDefaultSongList
+        } else {
+            update_input(key_of(in));
+        }
+        return false;
     default:
         update_input(key_of(in));
         return false;
@@ -824,7 +843,9 @@ std::optional<AptValue> MusicPlayerScreen::native(std::string_view object, std::
         if (method == "PlayPrevSong") { if (backend_ && backend_->step) backend_->step(-1); return AptValue{}; }
         if (method == "Stop") return AptValue{};
     }
-    if (object == "Game" && method == "OnMenuHilight") { highlighted_ = static_cast<int>(arg_number(args, 1)); return AptValue{}; }
+    if (object == "Game" && method == "OnMenuHilight") {
+        highlighted_ = static_cast<int>(arg_number(args, 1)); return AptValue{};
+    }
     return std::nullopt;
 }
 
