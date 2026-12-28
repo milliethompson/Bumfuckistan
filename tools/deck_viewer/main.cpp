@@ -24026,8 +24026,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             // disabled in online"): props are this game's own, nobody else sees them.
                             const bool park=menu->in_park_world;
                             const bool dropper_row=!dropper_banned(),reset_row=park&&dropper_row; // (online or Party Play: none)
-                            if(quick.object_dropper!=dropper_row||quick.reset_all_objects!=reset_row||quick.in_skate_park!=park){
-                                quick.object_dropper=dropper_row;quick.reset_all_objects=reset_row;quick.in_skate_park=park;if(auto* q=menu->phone_list_screen())q->refresh();}}
+                            // the B row is Spectate Player in an online free skate while someone can be watched (LB + B, spectate_cycle.hpp)
+                            const bool spectate_row=online_play::Session::instance().in_game()&&!(online_host&&online_host->running())&&(online_free_watch||!online_watchable.empty());
+                            if(quick.object_dropper!=dropper_row||quick.reset_all_objects!=reset_row||quick.in_skate_park!=park||quick.spectate!=spectate_row){
+                                quick.object_dropper=dropper_row;quick.reset_all_objects=reset_row;quick.in_skate_park=park;quick.spectate=spectate_row;if(auto* q=menu->phone_list_screen())q->refresh();}}
                     }
                     { // ==== object dropper ==== hold RB as the skater to drag a prop (HOST: --host-prop-drag / --drag-test only)
                         // host_drag: this block started the drag. The retail grab (PhysState_OffBoard_Pushing, pushing_state_update) also

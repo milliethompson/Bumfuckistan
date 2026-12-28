@@ -432,6 +432,30 @@ int main() {
         o.mute_audio = true;
         auto host = viewer::host::PauseMenuHost::load(o);
         check(bool(host), "front end loaded");
+        { // ==== online ==== the LB menu's B row: Object Dropper offline, Spectate Player in an online free skate, and back
+            auto* quick = host->phone_list_screen();
+            check(quick != nullptr, "the LB menu loaded");
+            auto& model = host->phone_list_model();
+            const auto shows = [&](std::u16string_view row) {
+                quick->update(.1);
+                std::vector<std::u16string> t;
+                texts(quick->player()->root(), t);
+                return std::find(t.begin(), t.end(), row) != t.end();
+            };
+            model.object_dropper = true;
+            quick->open();
+            check(!shows(u"Spectate Player"), "offline the LB menu has no Spectate Player");
+            model.object_dropper = false;
+            model.spectate = true;
+            quick->refresh();
+            check(shows(u"Spectate Player"), "online its B row reads Spectate Player");
+            model.spectate = false;
+            model.object_dropper = true;
+            quick->refresh();
+            check(!shows(u"Spectate Player"), "offline again it is Object Dropper's");
+            quick->close();
+            model.object_dropper = false;
+        }
         { // ==== location photos ==== the generated photos' names (LP_<name> resources; none in a test exe), Skate 2's own photos
             check(viewer::host::PauseMenuHost::location_photo_name("fe:skate1_Z_ArtGallery") == "skate1_z_artgallery" &&
                   viewer::host::PauseMenuHost::location_photo_name("fe:skate2_dlc_c_1x_41_jam-comm") == "skate2_dlc_c_1x_41_jam_comm", "location photo names");
