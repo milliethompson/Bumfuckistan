@@ -2809,7 +2809,8 @@ void main() {
         const uint program=park_technique!=0u?s3_world_technique_program(material_program,park_technique):material_program;
         park_highlight_in_program=park_technique==1u&&program!=material_program;
         dmo_ghost_program=dmo_ghost&&program!=material_program; // dynamicobject_ghostPS (5 -> 83084A30); alphatest: none (I: keeps `default`)
-        vec4 result=performance_world?s3_performance_world_program(program,m3.w,material,inputs):s3_native_world_program(s3_only_program!=0u?s3_only_program:program,m3.w,material,inputs);
+        // (asked of the set, not of the frame as performance_world: only Performance Mode's sets hold its copy of the sky's and water's programs)
+        vec4 result=!s3_on(OFF_PROGRAMS)?s3_performance_world_program(program,m3.w,material,inputs):s3_native_world_program(s3_only_program!=0u?s3_only_program:program,m3.w,material,inputs);
         // ==== skate 2 programs ==== PROVISIONAL (HOST): x 1.41 on their output. Skate 2's exposure (its PostFX auto exposure,
         // research/SKATE2_WORLD.md 3b) is not run; San Vanelona was set up by eye on the stand-in paths, whose tone_out carries Skate 3's
         // postfx gain once more than a program's output does (x 1.41 there and again in bloom.frag). The same gain here, so Skate 2's
