@@ -13,6 +13,7 @@ carry over.
 | Mod | Id | config.ini key | What it does |
 | --- | --- | --- | --- |
 | Christmas | `christmas` | `christmas` | Christmas trees and strings of hanging lights around the world, from the Christmas pack (`Christmas.sce`): its models and where each decoration stands. On or off. See [Christmas](#christmas). |
+| Classic Look | `classic-look` | `classic_look` | Off by default. The HUD, colours and screen effects of the game the map comes from, or a picked one's. See [Classic Look](#classic-look). |
 | Clean Replays | `clean-replays` | `clean_replays` | Hides the Show LS prompt and the optional FPS counter while the replay controls are hidden. Click the left stick again to show the controls. |
 | Custom Challenges | `custom-challenges` | `custom_challenges` | The challenges of the challenge packs you install (a `challenges` .sce in the launcher, e.g. `Smokeys Challenges.sce`: the comp menu's sessions by Smokey and Wispp) in SinglePlayer > Party Play, each pack's games under its name, played on the game's own rules at their spots with their turn times. Off: Party Play lists only the game's own challenges. See [Custom Challenges](#custom-challenges). |
 | Custom Font | `custom-font` | `custom_font` | Any font for the game's text: menus, the HUD, popups and the names over skaters. Drop a `.ttf`, `.otf`, `.ttc`, `.otc`, `.woff` or `.woff2` file on the game window (it is copied into the fonts folder and becomes the body font) or put it in `gamedata\fonts`. Its page picks a Body Font, a Title Font (the big headings: Same as Body, Game Font or another font) and the HUD and menu text sizes (50 % to 150 %). With the Game Font and 100 % it changes nothing. See [Custom Font](#custom-font). |
@@ -57,6 +58,7 @@ custom_font = on
 hud_style = on
 custom_challenges = on
 pb_leaderboard = on
+classic_look = off
 ```
 
 `off` stops that mod for the next start. A key that is not in the file leaves the choice that is saved in the game. The
@@ -826,6 +828,24 @@ Game Settings > Mods > Custom Music (`custom-music`, on by default; with an empt
 PROVISIONAL (host feature, not retail behaviour): the folder convention, the id scheme (a hash of the relative path, so a
 song keeps its place in the playlist across runs) and the tag precedence are this port's own design. A file that cannot be
 decoded is skipped with a line in the game's log. See `viewer/src/custom_music.hpp`.
+
+## Classic Look
+
+Game Settings > Mods > Classic Look (`classic-look`, off by default; off, the game is as without it).
+
+- **Look**: Match Map (the start), Skate 3, Skate 2 or Skate 1. Match Map gives Skate 1's map Skate 1's look, San Vanelona (Skate 2)
+  and Skate 2's DLC worlds Skate 2's, every other map (custom maps and Skate It too) Skate 3's.
+- **HUD**, **Colours**, **Screen Effects**: Same as Look, or a game of their own; Screen Effects can also be Off. 
+  While the HUD Style mod runs its pick owns the HUD and this row yields to it; with HUD Style off, this row decides the HUD.
+- **Camera**: Same as Look, or a game of its own. Skate 2's follows Options > Camera Angle (Low / High), Skate 1 had one camera. They are
+  the old games' own shots, settings and rules on Skate 3's camera, and their wider picture; on foot Skate 1's stays Skate 3's.
+- A part that needs a Skate 1 / Skate 2 game you have not set up stays Skate 3's, and the page says which files are missing.
+- Skate 1's screen dirt shows while you stand still (it takes about 20 seconds to come back after a ride) and, much stronger, while you bail. Riding is clean.
+- The Replay Editor, photos, Edit Skater and created parks keep their own picture.
+- Colours picked for another game's map are the picked game's default ones (it has none painted there).
+- Skate 1's sun is part of its map, not of this mod: it is there with the mod off too.
+
+Saved in `local/mod-data/classic-look/storage.txt` (`look`, `hud`, `colours`, `effects`, `camera`).
 
 ## HUD Style
 

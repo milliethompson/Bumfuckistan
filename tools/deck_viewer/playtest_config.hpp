@@ -241,10 +241,11 @@ struct Config {
 };
 
 // ==== mods ==== the [mods] keys: one per mod built into the game (skate3::modding::builtin_mods' config_key).
-inline constexpr std::array<std::string_view, 16> mod_keys{"graphics_overhaul", "hud_colours", "custom_logos", "clean_replays",
+inline constexpr std::array<std::string_view, 17> mod_keys{"graphics_overhaul", "hud_colours", "custom_logos", "clean_replays",
                                                            "party_play_plus", "media_controls", "realistic_mod", "weather", "christmas",
                                                            "movable_hud", "custom_font", "hud_style", "custom_challenges",
-                                                           "pb_leaderboard", "trick_packs", "custom_music"};
+                                                           "pb_leaderboard", "trick_packs", "custom_music",
+                                                           "classic_look"};
 
 // ==== speed wobble ==== the [dev] tuning ranges (HOST; 1 / 0 / 1 = TU3).
 inline constexpr float speed_wobble_strength_max = 5.f, speed_wobble_start_min = -20.f, speed_wobble_start_max = 50.f, speed_camera_shake_max = 5.f;
@@ -487,6 +488,10 @@ inline const char* default_text =
     "# Windows' codecs) in gamedata\\music (subfolders count); they are listed beside the retail soundtrack with their embedded\n"
     "# tags (else the file name). Y in the Music Player filters all/retail/custom, Tab searches (Game Settings > Mods > Custom Music).\n"
     "custom_music = on\n"
+    "# Classic Look: the HUD, colours and screen effects of the game the map comes from, or a picked one's (Game Settings >\n"
+    "# Mods > Classic Look; Skate 1 / Skate 2 need their game files; off by default).\n"
+    "# While the HUD Style mod runs, its pick owns the HUD and Classic Look's HUD row yields to it.\n"
+    "classic_look = off\n"
     "\n"
     "# Custom maps: every .blend file in the maps folder is a map. The game reads them with Blender (blender.org). Leave\n"
     "# this empty to let the game find Blender, or give the path to blender.exe.\n"

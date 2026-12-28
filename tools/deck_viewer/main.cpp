@@ -156,6 +156,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "hand_props.hpp"     // ==== peds ==== the tazer a woman draws (tasergun_lw from worlddmo.big)
 #include "ped_speech.hpp"     // ==== peds ==== the pedestrians' voices (livingworldspeech.big)
 #include "cas_photo.hpp" // ==== skater photo ====
+#include "skate3/assets/classic_look.hpp" // ==== Classic Look ====
 #include "skate3/assets/skate1_world.hpp" // ==== skate 1 world ==== San Vanelona's teleports
 #include "skate3/assets/skate_it_world.hpp" // ==== skate it world ==== its levels in the Locations tab
 #include "skate3/assets/skater_photo.hpp" // ==== skater photo ====
@@ -343,6 +344,7 @@ static skate3::render::Mat4 career_story_scene_matrix(const std::array<float,3>&
 #include "skate3/ollie_graph.hpp"
 #include "skate3/animation_pose.hpp"
 #include "skate3/camera_rig.hpp"
+#include "camera_graph.hpp" // ==== Classic Look ==== Skate 1's and Skate 2's cameras
 #include "camera_road.hpp"
 #include "skate3/camera_sweep.hpp"
 #include "../../viewer/examples/park_session.hpp" // ==== skate.Park ====
@@ -4425,7 +4427,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(!id){ // ==== plugins ==== a plugin mod's id (its pack decides whether it exists): taken as written, lower case
                     std::string name=v.substr(0,eq);for(char& c:name)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                     if(name.size()>=2&&std::all_of(name.begin(),name.end(),[](char c){return std::isalnum(static_cast<unsigned char>(c))||c=='-'||c=='_'||c=='.';}))id=name;}
-                if(!id||!on)throw std::invalid_argument("--mod expects <mod>=on|off (christmas, clean-replays, custom-challenges, custom-font, custom-logos, graphics-overhaul, hud-colours, hud-style, media-controls, movable-hud, party-play-plus, pb-leaderboard, realistic-mod, weather): "+v);
+                if(!id||!on)throw std::invalid_argument("--mod expects <mod>=on|off (christmas, classic-look, clean-replays, custom-challenges, custom-font, custom-logos, graphics-overhaul, hud-colours, hud-style, media-controls, movable-hud, party-play-plus, pb-leaderboard, realistic-mod, weather): "+v);
                 mod_launcher[*id]=*on;continue;}
             if(arg=="--performance-mode"&&i+1<argc){ // ==== performance mode ==== on / off (overrides config.ini performance_mode)
                 const auto on=playtest_config::parse_bool(argv[++i]);if(!on)throw std::invalid_argument(std::string("--performance-mode expects on or off: ")+argv[i]);
@@ -4974,6 +4976,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 options.map="University.skate"; // the retail world by name
                 if(viewer::host::custom_challenges::custom_location(mission_inspect))mission_inspect.clear(); // (its Locations row is not there)
             }
+        }
+        { // ==== Classic Look ==== which game this world is from (every world load comes through here; custom maps and Skate It: Skate 3)
+            const auto stem=options.map.stem().string();
+            const bool custom=viewer::is_custom_map(options.map);
+            const bool skate1=std::equal(stem.begin(),stem.end(),assets::kSkate1WorldStem.begin(),assets::kSkate1WorldStem.end(),
+                [](unsigned char a,unsigned char b){return std::tolower(a)==std::tolower(b);});
+            assets::set_map_game(custom?assets::HudGame::skate3:skate1?assets::HudGame::skate1:
+                assets::is_skate2_world(stem)||assets::find_skate2_dlc_world(stem)?assets::HudGame::skate2:assets::HudGame::skate3);
         }
 #if defined(SKATE3_HAS_MISSIONS)
         // ==== online ==== the challenges this build plays online (online_play.hpp ChallengeInfo), read once from the retail
@@ -16130,6 +16140,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // Retail Low camera (research/CAMERA.md): shots, trackers and framing from the retail camera attributes.
         // HOST inputs: deck position/velocity from the lab, the player frame above as the subject frame, the graph's
         // ground reckoning up (deck up without the graph), flat-floor ballistic prediction, steer as animation lean.
+        static deck_camera_graph::CameraLoads classic_cameras; // ==== Classic Look ==== kept from world to world
+        std::optional<deck_camera_graph::CameraStyle> camera_style;
         std::optional<CameraRig> camera_rig;std::optional<deck_camera_road::RoadSurface> camera_road;CameraView camera_previous,camera_current;bool camera_started=false;std::uint64_t camera_ticks=0;bool camera_was_air=false;
         // The tick before camera_previous: the motion blur's previous camera is (camera_previous2 -> camera_previous) at the frame's
         // alpha, as TU3's interpolated CameraFrame carries mMatrixPrevious lerped with the same t (827A0080 / 828E1588,
@@ -16141,6 +16153,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // range (camera_shake/default AmplitudeMin / Max, Iris::ShakeEffect 82E05800); the landing impulse keeps its size.
                     camera_profile.settings.shake_amplitude_min*=speed_camera_shake;camera_profile.settings.shake_amplitude_max*=speed_camera_shake;
                     std::cout<<"Camera shake: speed shake x"<<speed_camera_shake<<" (config.ini [dev] speed_camera_shake, 1 = TU3)\n";}
+                camera_style.emplace(camera_profile,camera_profile_path.parent_path(),classic_cameras,speed_camera_shake); // ==== Classic Look ====
                 camera_rig.emplace(std::move(camera_profile));}
             // ==== camera ==== no big-air slow motion. TU3's Low graph slows the game clock in Air.MegaParkAirBugFix (SlowMotionController,
             // PredictedAirTime > 2 s; Simulation::OnRequestSetSimRate 82857EC8). Switched off 2026-11-29 (user: "we still have the skate 2
@@ -16372,6 +16385,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 camera_rig->set_host_shake(t.on&&t.tune_on(Tune::no_speed_fx)?0.f:t.tune_ratio(Tune::shake_mult),t.tune_ratio(Tune::shake_speed),
                                            t.tune_ratio(Tune::offboard_v_speed),t.tune_ratio(Tune::far_cam));
                 camera_rig->set_host_orbit(t.tune_ratio(Tune::offboard_h_speed));}
+            if(camera_style)camera_style->use(*camera_rig,skate3::assets::look_now().camera); // ==== Classic Look ==== the one place the rig switches
             if(std::exchange(camera_start_clean,false))camera_rig->start_clean();
             camera_rig->update(s,static_cast<float>(lab.timestep()));camera_current=camera_rig->view();
             camera_current.fov_y=playtest_config::scaled_fov(camera_current.fov_y,g_session_fov_percent.value_or(fov_percent));
@@ -24729,6 +24743,21 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 viewer.set_gameplay_camera(cam);
             }
             viewer.set_follow_speed(std::hypot(std::lerp(f(previous_deck[8]),f(body[8]),alpha),std::lerp(f(previous_deck[10]),f(body[10]),alpha)));
+            // ==== Classic Look ==== what Skate 1's speed-driven effects cannot see (classic_view.hpp PresentationMotion): game time, speed, the
+            // trick line's multiplier, input (the game's own test: not the NoInput attribute, Processed2472 bit 23), a teleport, own pictures
+            // and how far a bail has come: seconds on the ground state (Skate 1's scorer counts the same, 0x8266B3CC), and the harm done, 0 to 1.
+            // HOST: Skate 1 adds up its eight body parts' (0x8266C3D0); here it is this bail's bone levels. Its `impact` and `rest` stay below
+            // where their pictures begin there too (phys+0x00 is cut at 1, WipeoutGround+0x54 is only ever set to 0).
+            std::optional<skate3::assets::Skate1Bail> classic_bail;
+            if(wipeout&&rf::state_category(state)==300u&&wipeout->state.time>0.f){
+                float harm=0.f;
+                if(const auto bones=stats_feed.bail_result())for(const auto level:bones->levels)harm+=static_cast<float>(static_cast<int>(level)+1)/6.f;
+                classic_bail=skate3::assets::Skate1Bail{wipeout->state.time,std::min(harm,1.f),0.f,0.f};}
+            viewer.set_presentation_motion({held?0.f:static_cast<float>(frame_seconds*(tas_run?tas_speed:1.0)),std::hypot(f(body[8]),f(body[9]),f(body[10])),
+                hud_input.available?hud_input.multiplier:1.f,(flags_2472&0x0080'0000u)==0u,reset_since_snapshot,
+                scene_picker||(menu&&(menu->replay_active()||menu->cas_open()||menu->photo_index()))||(story_nis&&story_nis->hold), // (hold: the career's photo scene)
+                (online_spectate_camera||caster_cam||plugin_view)&&!debug_cam?static_cast<float>(frame_seconds):1.f/60.f, // (those views pass the last frame's camera, not the last tick's)
+                online_spectate_camera||caster_cam?std::nullopt:classic_bail});
             TransformSnapshot snapshot;
             snapshot.sim_tick = lab.ticks();
             const auto bodies=lab.bodies();
