@@ -12144,7 +12144,9 @@ struct VulkanRenderer::Impl : VulkanCompat { // ==== vulkan 1.2 ==== (its functi
         // alone reads them): its mask always has both game bits, so the first map of another game links the character library the
         // cache already holds (their run: 14 s of a thread for Skate 1's first set, 13 s again for its next mask)
         std::array<std::uint32_t, 10> character_words = spec_words;
-        if (!stand_in) character_words[0] |= map_game_bits;
+        // Nor painted glow (64) and Surface Detail (1), which follow the map too, so Edit Skater compiled both character libraries again: the
+        // glow stays in, behind its own test of the frame, and the detail stays out, which only a custom map's own surfaces have.
+        if (!stand_in) character_words[0] = (character_words[0] | map_game_bits | 1u) & ~64u;
         const VkSpecializationInfo character_spec{character_count, spec_entries.data(), sizeof character_words, character_words.data()};
         const VkSpecializationInfo* const fragment_spec = spec_words[0] || only_program || programs ? &off_spec : nullptr;
         const VkSpecializationInfo* const character_fragment_spec = character_words[0] || only_program ? &character_spec : nullptr;
