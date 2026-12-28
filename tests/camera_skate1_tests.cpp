@@ -264,7 +264,7 @@ void check_rides(const CameraProfile& skate3, const CameraProfile& skate1) {
         const auto height = [](const CameraRig& rig) {
             const std::string text = rig.describe();
             float x = 0.f, y = 0.f, z = 0.f;
-            std::sscanf(text.c_str() + text.find("anchor=("), "anchor=(%f %f %f)", &x, &y, &z);
+            sscanf_s(text.c_str() + text.find("anchor=("), "anchor=(%f %f %f)", &x, &y, &z);
             return y;
         };
         const auto run = [](CameraRig& rig, int ticks, bool in_air) { // his middle 2 m over a board that stays where it is

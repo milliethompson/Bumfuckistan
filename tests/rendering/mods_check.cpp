@@ -89,7 +89,7 @@ int main() {
             struct Expected { const char* id; const char* key; bool on; };
             constexpr Expected expected[] = {
                 {"christmas", "christmas", true}, {"classic-look", "classic_look", false}, {"clean-replays", "clean_replays", true}, {"custom-challenges", "custom_challenges", true},
-                {"custom-font", "custom_font", true}, {"custom-logos", "custom_logos", true}, {"graphics-overhaul", "graphics_overhaul", true},
+                {"custom-font", "custom_font", true}, {"custom-logos", "custom_logos", true}, {"custom-music", "custom_music", true}, {"graphics-overhaul", "graphics_overhaul", true},
                 {"hud-colours", "hud_colours", true}, {"hud-style", "hud_style", true}, {"media-controls", "media_controls", false},
                 {"movable-hud", "movable_hud", true}, {"party-play-plus", "party_play_plus", true}, {"pb-leaderboard", "pb_leaderboard", true},
                 {"realistic-mod", "realistic_mod", false}, {"trick-packs", "trick_packs", true},
@@ -100,8 +100,8 @@ int main() {
                 keys = keys && all[i].config_key == expected[i].key;
                 defaults = defaults && all[i].default_on == expected[i].on;
             }
-            check(ids, "the game has sixteen built-in mods (Regular Board Catch and the Skater Trail taken out 2026-12-08, HUD Style and Custom "
-                       "Challenges in 2026-12-09, PB Leaderboard 2026-12-11, Trick Packs 2026-12-16, Classic Look 2026-12-26)");
+            check(ids, "the game has seventeen built-in mods (Regular Board Catch and the Skater Trail taken out 2026-12-08, HUD Style and Custom "
+                       "Challenges in 2026-12-09, PB Leaderboard 2026-12-11, Trick Packs 2026-12-16, Custom Music 2026-12-27, Classic Look 2026-12-26)");
             check(keys, "each has its on / off key for the launcher's config.ini");
             check(defaults, "every mod starts on but Classic Look, Media Controls and the Realistic Mod");
             check(modding::mod_id("Graphics_Overhaul") == std::optional<std::string>("graphics-overhaul") && !modding::mod_id("nope"),
@@ -1753,14 +1753,14 @@ int main() {
                     hud->update(1. / 60.);
                 }
                 hud->publish(in, {.close_tricks = true});
-                bool shown = false;
+                bool trick_plays_on = false; // (not `shown`: our Skate 2 popups block above has a `shown` string in this scope)
                 for (int i = 0; i < 300; ++i) {
                     hud->update(1. / 60.);
                     std::vector<std::u16string> t;
                     texts(hud->player()->root(), t);
-                    shown = shown || std::ranges::any_of(t, [](const auto& s) { return s.find(u"lip") != s.npos || s.find(u"LIP") != s.npos; });
+                    trick_plays_on = trick_plays_on || std::ranges::any_of(t, [](const auto& s) { return s.find(u"lip") != s.npos || s.find(u"LIP") != s.npos; });
                 }
-                check(!shown, "Skate 1's HUD: the tricks of a replay wound back do not go on playing once the editor is left");
+                check(!trick_plays_on, "Skate 1's HUD: the tricks of a replay wound back do not go on playing once the editor is left");
                 in.localized_trick_name = "Kickflip"; in.sequence_score = 50;
                 hud->publish(in, {.new_trick = true});
                 bool own = false;
@@ -2782,9 +2782,9 @@ int main() {
                 std::vector<std::string> ids;
                 for (const auto& m : with.mods()) ids.push_back(m.id);
                 const auto at = std::find(ids.begin(), ids.end(), "first-person-bhop");
-                check(std::count(ids.begin(), ids.end(), "first-person-bhop") == 1 && at != ids.begin() && *(at - 1) == "custom-logos" &&
+                check(std::count(ids.begin(), ids.end(), "first-person-bhop") == 1 && at != ids.begin() && *(at - 1) == "custom-music" &&
                           *(at + 1) == "graphics-overhaul",
-                      "with its pack it is listed once, in id order between Custom Logos and Graphics Overhaul");
+                      "with its pack it is listed once, in id order between Custom Music and Graphics Overhaul (Custom Logos before Custom Music)");
                 check(listed("First Person Bhop (Off)") && !with.is_running("first-person-bhop") && picks.empty(),
                       "off until switched on: its code is told nothing yet");
                 { // ==== mods list ==== an installed mod's card (its pack's thumb.png, else the grey initials tile)
