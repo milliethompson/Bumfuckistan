@@ -2699,6 +2699,9 @@ public:
         crossbar_model->facts.online_enter=enter;
         if(!crossbar_model->mode().variants.empty()){const std::string mode=crossbar_model->mode().key;crossbar_model->set_mode(mode);} // the rows changed
     }
+    // ==== plugins ==== the mods with a line under Learn > On Screen Help (main.cpp, every frame), and A on one: its switch
+    void set_help_mods(std::vector<assets::CrossbarFacts::HelpMod> mods){crossbar_model->facts.help_mods=std::move(mods);}
+    std::optional<std::pair<std::string,bool>> take_help_mod_switch(){return std::exchange(help_mod_switch_,std::nullopt);}
     // ==== tournament ==== Host Actions' Start a Tournament (offered) and the Tournament row (the game is one)
     void set_tournament_rows(bool offered,bool on){
         if(pause_fe->active()&&!pause_fe->closed())return;
@@ -3228,6 +3231,7 @@ public:
             overlay->update(dt);
             if(!pause_fe->active()&&!loading_outro&&flag&&hud)overlay->render(pause_vertices,pause_batches);
         }
+        if(hud&&!hud_off&&!editor_hud&&!replay_active()&&!demo_playing_&&!loading_outro)render_plugin_drawings(); // ==== plugins ==== the mods' own HUD parts
         if(phone_list){if(pause_fe->active())phone_list->close();else if(!loading_outro){phone_list->update(dt);phone_list->render(pause_vertices,pause_batches);}}
         // (the sign-up prompt stays under the reward screens: not drawn while one is open)
         if(entry_screen){entry_screen->update(dt);if(!pause_fe->active()&&!reward_summary_active()&&!milestone_unlock_active()&&
@@ -4706,6 +4710,10 @@ private:
             if(item.sub_option_kind==4){
                 if(sub==0){settings_.trick_analyzer=!settings_.trick_analyzer;if(settings_.trick_analyzer)settings_.manual_meter=false;}
                 else if(sub==1){settings_.manual_meter=!settings_.manual_meter;if(settings_.manual_meter)settings_.trick_analyzer=false;}
+                else if(const auto* mod=crossbar_model->help_mod(sub)){ // ==== plugins ==== a mod's line: its switch (main.cpp), the menu closes as for TU3's two
+                    std::cout<<"ON_SCREEN_HELP "<<mod->id<<(mod->on?" off":" on")<<'\n';
+                    help_mod_switch_=std::pair(mod->id,!mod->on);
+                    return true;}
                 std::cout<<"ON_SCREEN_HELP trick_analyzer="<<settings_.trick_analyzer<<" manual_meter="<<settings_.manual_meter<<'\n';
                 return true;
             }
@@ -5869,12 +5877,16 @@ private:
     // the middle of the screen, in the HUD's font; "" / false: nothing (main.cpp sets them every frame)
 public:
     void set_plugin_overlay(std::string text, bool crosshair) { plugin_text_ = std::move(text); plugin_crosshair_ = crosshair; }
+    // What the plugin mods drew this frame (S3PluginHostHud::draw): their HUD parts, drawn with the On Screen Help overlays.
+    void set_plugin_drawings(std::vector<assets::HudDrawing> drawings) { plugin_drawings_ = std::move(drawings); }
     // ==== location photos ==== (user 2026-12-16: "show the name of the map in the top left") the row being framed; UI, so never in
     // the photo (taken without it). "": nothing (main.cpp)
     std::string photo_label;
 private:
     std::string plugin_text_;
     bool plugin_crosshair_ = false;
+    std::vector<assets::HudDrawing> plugin_drawings_;
+    std::optional<std::pair<std::string,bool>> help_mod_switch_;
     // ==== PB Leaderboard ==== the overlay, the session being played (main.cpp), the mod's on, the Party Play map's PBs pick (a session's
     // key; "" every session)
     PbOverlay pb_;
@@ -5927,6 +5939,29 @@ private:
         kit.grain_texture = mod_grain_;
         kit.grain_tile = static_cast<float>(kModGrainSize);
         pb_.render(kit, [this](std::string_view letter) { return button_picture(letter); });
+    }
+    void render_plugin_drawings() { // ==== plugins ==== flat shapes and text in HUD units, the 16:9 stage centred as the game's HUD movies
+        const float width = assets::hud_view_width(), left = (width - 1280.f) * .5f;
+        for (const auto& d : plugin_drawings_) {
+            const auto first = pause_vertices.size();
+            for (const auto& p : d.corners) {
+                render::UiVertex v;
+                v.position[0] = 2.f * (p.x + left) / width - 1.f;
+                v.position[1] = p.y / 360.f - 1.f;
+                v.uv[0] = v.uv[1] = .5f;
+                std::copy(p.colour.begin(), p.colour.end(), v.colour);
+                v.texture = 0xffffffffu; // plain white
+                pause_vertices.push_back(v);
+            }
+            if (!d.corners.empty()) pause_batches.push_back(render::UiBatch{static_cast<std::uint32_t>(first), static_cast<std::uint32_t>(d.corners.size()), false});
+            for (const auto& t : d.texts) {
+                const auto glyphs = pause_vertices.size();
+                draw_hud_label(t.text, t.x + left - hud_label_width(t.text, t.size) * .5f, t.y, t.size, true, t.colour[3]);
+                for (std::size_t i = glyphs; i < pause_vertices.size(); ++i) // (its shadow is black and stays so)
+                    for (int c = 0; c < 3; ++c) pause_vertices[i].colour[c] *= t.colour[static_cast<std::size_t>(c)];
+            }
+            if (const auto element = assets::hud_element_by_key(d.element)) assets::place_hud_vertices(*element, pause_vertices, first);
+        }
     }
     void render_plugin_overlay() {
         if (plugin_text_.empty() && !plugin_crosshair_) return;

@@ -40,6 +40,14 @@ MERGE UPSTREAM 107 COMMITS (2026-12-27, main, CE main session; user: "merge, bui
 - Merged upstream/main 577405ba into main: 107 commits, 183 files, +11060/-2488 (discord-invites, leaderboards/online-records, validate-score, pb-names, object-legs, neon-signs, challenge-photos, loud-exports, HDR page, daytryan PRs 2-6). Merge base f9f309c9. Conflicts resolved: HANDOFF.md (upstream's 2026-12-26 block kept above our block, markers dropped) and launcher/tests/test_game_settings.py (kept our "Resolution" and "Background FPS" rows to match the merged panel gui/game_settings_panel.py:95-96 and the game rows tools/deck_viewer/video_settings.hpp:172,195; fixed the auto-merged "Performance mode" to "Performance Mode" with comment).
 - Checked: main exe built clean (build/game/tools/deck_viewer/Release/skate3_deck_viewer.exe; fork strings verified in binary: lit sign, unmapped stay at rest, SKATE.RECORDS, Join By Code, Custom Skaters, Background FPS); all 29 changed test targets built clean (exit 0); ctest mapped subset 46/46 passed (39.6s, incl. no_new_private_reads, playtest_config_exposure, living_world, challenge_*); launcher pytest 344/344; check_private_reads 170 known / 0 new; deployed to .TESTING BUILDS\\Skate 3 Community Edition (skate 3.exe + launcher.exe, stamp merge-upstream-107-commits-discord-leaderboards-2026-12-27).
 - NOT checked: the full 295-test ctest suite and an in-game playtest of this merge. State: this merge commit on main, pushed to origin main (fast-forward, never force).
+
+REPLAYS SHOW THE CURLED CITY AS IT WAS WHILE PLAYING (2026-12-27, branch `claude/replay-bend-the-map-eb9e8d`, side session; user: "i want it to
+  bend the same way it did outside of replay"). research/MAP_BEND.md 6.
+- With the switch `bend-map` on, both Replay Editors and Render Video bend the city round the recorded skater with its settings. Off: nothing changes.
+- Checked: all targets; ctest 295 (collar_fit, waist_fit skipped); hidden runs, 0 validation messages: both editors on, the normal one off, and a Render
+  Video of a real demo from the editor.
+- NOT checked: Quick Export of it, a real controller, HDR.
+
 PLAYTEST 373976 (2026-12-26, CE main a93b9983; user: "make sure everything in main and build build build that playtest", "the skate1/2 phys btw
   leave that out"). Replaces 463451 (entry below), which is release v.0.5.2.
 - Everything merged after 463451: the entries between this one and PLAYTEST 463451. Notes since V.0.5.2: build-dist\discord-373976.md.

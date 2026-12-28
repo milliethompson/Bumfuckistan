@@ -393,6 +393,19 @@ using namespace skate3;
 using namespace skate3::render;
 using namespace skate3::research;
 namespace gs = skate3::viewer::graph_skater;
+// ==== plugins ==== a pop for the plugins (S3PluginSkater): the velocity it launched the board with, and how much of that the left stick
+// gave: 82D93618 once more with the stick as it was read and once with it at rest (a pure function of its inputs; nothing of the pop
+// itself changes). Not `jump` less the second: the Realistic Mod has scaled `jump` by then.
+static void plugin_jump(const GroundJumpInputs& in,const GroundJumpWords& jump){
+    auto& s=viewer::plugins::skater();
+    for(unsigned k=0;k<3;++k){s.jump_velocity[k]=std::bit_cast<float>(jump[k]);s.jump_push[k]=0.f;}
+#if defined(SKATE3_HAS_GROUND_JUMP)
+    auto rest=in;rest.processed[2628/4]=rest.processed[2632/4]=0u;
+    const auto ops=reference_joint_build_candidate();
+    const auto with=ground_jump_candidate(in,ops),without=ground_jump_candidate(rest,ops);
+    for(unsigned k=0;k<3;++k)s.jump_push[k]=std::bit_cast<float>(with[k])-std::bit_cast<float>(without[k]);
+#endif
+}
 // ==== trick analyzer ==== 82693EA0's slot test: does the recorded right-stick pattern `gesture` (its FastString<36> name, exact,
 // 82699810's equal_range) map in any of the 7 GestureTrickMapping groups (82BA07F0: +11352, +0, +1892 .. +9460) to the begun trick
 // (the normal or the mirrored name, compared as hashes of the lowercase names with the native identifier's)?
@@ -577,6 +590,7 @@ static std::optional<std::string> g_render_edit;
 static std::vector<std::filesystem::path> g_render_fx_dirs;
 // ==== replay studio ==== Render Video's quality (the Advanced Editor's Graphics tab; any demo render): each frame rendered this many
 // times wider and taller and averaged down (--render-supersample), and motion blur (--render-motion-blur EXPOSURES,SHUTTER)
+static std::optional<skate3::render::MapBendSettings> g_render_bend; // ==== map bend ==== --map-bend
 static int g_render_supersample=1;
 static bool g_render_other_fisheye=false; // HOST: the editor's Other Fisheye row (--render-other-fisheye: On)
 static bool g_render_fisheye_border=true; // HOST: the editor's Fisheye Border row (--render-fisheye-border-off: Off)
@@ -4331,6 +4345,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 std::cout<<"DEMO render edit "<<edit_file.string()<<(g_render_edit?"":" (not read)")<<'\n';continue;}
             if(arg=="--render-sound"&&i+1<argc){g_render_sound=argv[++i];viewer::audio::rwac::AudioEngine::voices_only=true;continue;} // ==== replay sound ====
             if(arg=="--render-fx-dir"&&i+1<argc){g_render_fx_dirs.emplace_back(argv[++i]);continue;}
+            if(arg=="--map-bend"&&i+1<argc){g_render_bend=viewer::map_bend_play::State::from_text(argv[++i]);continue;} // ==== map bend ====
             if(arg=="--render-supersample"&&i+1<argc){g_render_supersample=std::clamp(std::stoi(argv[++i]),1,4);continue;} // ==== replay studio ====
             if(arg=="--render-fisheye-border-off"){g_render_fisheye_border=false;continue;}
             if(arg=="--render-other-fisheye"){g_render_other_fisheye=true;continue;}
@@ -7093,6 +7108,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // only while its pack is installed, its rows handed to its code
         static viewer::map_bend_play::State map_bend_play; // ==== map bend ==== (kept over map loads)
         const auto& plugin_mods=viewer::plugins::load(viewer::plugins::roots(plugin_dirs,playtest_layout::executable_path().parent_path()),"local");
+        std::string plugin_animation;viewer::plugins::skater()={}; // (this scene's skater: plugin_host.hpp)
         for(const auto& p:plugin_mods){
             skate3::modding::PackMod pack;
             pack.info.id=p->id;pack.info.name=p->name;pack.info.version=p->version;pack.info.author=p->author;pack.info.description=p->description;
@@ -12258,7 +12274,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(ground_jump_active(jump)){
                         audio_launch_velocity=std::abs(f(jump[1]));
                         ground_animation_launched=true;ground_animation_jump=rf::V4{f(jump[0]),f(jump[1]),f(jump[2]),f(jump[3])};
-                        launch_tick=lab.ticks();++launches;launch_y=air_max_y=f(deck[5]);
+                        launch_tick=lab.ticks();++launches;launch_y=air_max_y=f(deck[5]);if(!plugin_mods.empty())plugin_jump(in,jump); // ==== plugins ==== what the pop launched the board with
                         std::cout<<"GRAPH_SKATER pop at tick "<<lab.ticks()<<": strength "<<out.jump.jump_strength<<" velocity y "<<f(jump[1])<<" m/s; COM height "<<rf::dot3(rf::sub(rf::V4{f(com592[0]),f(com592[1]),f(com592[2]),0.f},g480),processed_up_544)
                                  <<" m above the ground (animation COM "<<rf::dot3(rf::sub(rf::transform_point(roots.animation_to_world,rf::V4{f(out.com[0]),f(out.com[1]),f(out.com[2]),1.f}),g480),processed_up_544)
                                  <<" m, deck "<<rf::dot3(rf::sub(rf::V4{f(deck[4]),f(deck[5]),f(deck[6]),0.f},g480),processed_up_544)<<" m) ("<<out.tree<<")\n";
@@ -12990,6 +13006,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }
             if(out.board_flipped!=board_flipped)std::cout<<"ANIM tick "<<lab.ticks()<<" board "<<(out.board_flipped?"flipped":"unflipped")<<" (player frame follows the skater)\n";
             board_flipped=out.board_flipped;
+            if(!plugin_mods.empty()){ // ==== plugins ==== the skater the plugins see (S3PluginSkater): this tick's
+                auto& s=viewer::plugins::skater();const auto& d=lab.body();const float side=out.board_flipped?-1.f:1.f; // (+2620, the way 82D93618's push goes)
+                plugin_animation=out.state;
+                s.tick=static_cast<std::uint32_t>(lab.ticks());s.physical_state=out.physical_state;s.animation=plugin_animation.c_str();
+                s.stick[0]=out.left_stick[0];s.stick[1]=out.left_stick[1];
+                if(out.jump.prepare_jump){++s.jump_reads;s.jump_stick[0]=out.jump.jump_control_x;s.jump_stick[1]=out.jump.jump_control_z;}
+                for(unsigned k=0;k<3;++k){s.velocity[k]=f(d[8+k]);s.facing[k]=f(d[24+k])*side;}
+            }
             // Camera up / ground normal (REF ground reckoning) held from takeoff to landing like the
             // player frame: the takeoff runs the ground reckoning on a board being flicked by the hook.
             if(air==Air::ground){reckoning_up=Vec3{out.reckoning_up[0],out.reckoning_up[1],out.reckoning_up[2]};
@@ -13240,7 +13264,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 in.processed[2628/4]=std::bit_cast<std::uint32_t>(out.jump.jump_control_x);in.processed[2632/4]=std::bit_cast<std::uint32_t>(out.jump.jump_control_z); // ==== pulldowns ==== jump controls (82BDC5B0..C620)
                 in.processed[2648/4]=deck[37];in.processed[2656/4]=std::bit_cast<std::uint32_t>(surface_speed_2656(out));
                 const auto jump=lab.launch_jump(in);
-                if(ground_jump_active(jump)){audio_launch_velocity=std::abs(f(jump[1]));lab.enter_air();air=Air::air;launch_tick=lab.ticks();++launches;launch_y=air_max_y=f(deck[5]);
+                if(ground_jump_active(jump)){audio_launch_velocity=std::abs(f(jump[1]));lab.enter_air();air=Air::air;launch_tick=lab.ticks();++launches;launch_y=air_max_y=f(deck[5]);if(!plugin_mods.empty())plugin_jump(in,jump); // ==== plugins ==== what the pop launched the board with
                     std::cout<<"GRAPH_SKATER pop at tick "<<lab.ticks()<<": strength "<<out.jump.jump_strength<<" velocity y "<<f(jump[1])<<" m/s; COM height "<<f(com592[1])-f(deck[5])<<" m ("<<out.tree<<")\n";}
                 else std::cout<<"GRAPH_SKATER jump attribute at tick "<<lab.ticks()<<" did not launch (82D93618 inactive)\n";
             }
@@ -18262,7 +18286,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             for(std::size_t i=3;i<a.size();){const auto& x=a[i];
                 const bool value=x=="--demo-play"||x=="--demo-verify"||x=="--demo-record"||x=="--demo-start-at"||x=="--demo-buffer-at"||x=="--render"||x=="--fps"
                                  ||x=="--output"||x=="--quality"||x=="--bitrate"||x=="--encoder"||x=="--render-trim"||x=="--render-take"||x=="--render-controller"||x=="--audio-out"||x=="--frames"
-                                 ||x=="--render-edit"||x=="--render-fx-dir"||x=="--render-supersample"||x=="--render-motion-blur"||x=="--export-blend"||x=="--render-layer"
+                                 ||x=="--render-edit"||x=="--render-fx-dir"||x=="--render-supersample"||x=="--render-motion-blur"||x=="--export-blend"||x=="--render-layer"||x=="--map-bend"
                                  ||x=="--menu-input"||x=="--menu-open"||x=="--menu-screen"||x=="--script-input"||x=="--screenshot";
                 const bool flag=x=="--render-in-game"||x=="--no-hud"||x=="--no-sound"||x=="--startup-sequence"||x=="--hidden"||x=="--mute-audio"||x=="--demo-child"
                                 ||x=="--script-realtime"||x=="--script-live"||x=="--replay-trace"||x=="--render-fisheye-border-off";
@@ -18368,6 +18392,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(plan.supersample>1||plan.msaa!=0||q.anisotropy>=16||q.blur_samples>=2)
                     std::cout<<"DEMO render quality: "<<plan.supersample<<"x supersampling, MSAA "<<(plan.msaa?std::to_string(plan.msaa):std::string("the game's"))
                              <<", texture filtering "<<(q.anisotropy>=16?16:8)<<"x, motion blur "<<(q.blur_samples>=2?std::to_string(q.blur_samples)+" exposures in "+std::to_string(static_cast<int>(std::lround(q.shutter)))+" degrees":std::string("off"))<<'\n';}
+            if(const auto& bend=replay::studio_play::replay_bend()){extra.push_back("--map-bend");extra.push_back(viewer::map_bend_play::State::text(*bend));} // ==== map bend ====
             if(c.show==replay::demo::RenderShow::no_hud)extra.push_back("--no-hud");
             std::vector<std::filesystem::path> masks; // ==== render layers ====
             if(replay::demo::one_layer(c.show)){extra.push_back("--render-layer");extra.push_back(replay::demo::layer_name(c.show));
@@ -23522,6 +23547,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // an online free skate is free roam too: the other games see this player as a T-posing skater where the plugin has him (the
             // online block below); a round of an online challenge is not.
             plugin_view.reset();plugin_focus.reset();plugin_body.reset();plugin_hud.clear();plugin_crosshair=false;
+            std::vector<assets::HudDrawing> plugin_drawings;
             if(!plugin_mods.empty()){
                 viewer::plugins::set_world(&world);
                 bool allowed=lab.skater()!=nullptr&&!tas_run&&!(demo_file&&!demo_done)&&!(online_play::Session::instance().in_game()&&online_play::Session::instance().in_round())&&
@@ -23547,7 +23573,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 bool possess=false,capture=false;
                 for(const auto& p:plugin_mods){
                     in.enabled=mod_manager.is_running(p->id)?1u:0u;
+                    viewer::plugins::skater().jumps=static_cast<std::uint32_t>(launches);
                     const auto out=p->frame(in);
+                    if(in.enabled&&!held&&!p->drawing().empty())plugin_drawings.push_back(p->drawing());
                     if(out.place&&allowed){ // the skater to the plugin's player: on foot, facing his way (Ri, Up, At, translation)
                         const float fx=out.place_forward[0],fz=out.place_forward[2],len=std::hypot(fx,fz);
                         const float sx=len>1e-4f?fx/len:0.f,sz=len>1e-4f?fz/len:1.f;
@@ -23570,13 +23598,23 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     std::cout<<"PLUGIN the player is "<<(possess?"the plugin's (skater held and hidden)":"back with his skater")<<'\n';
                 }
                 plugin_possess=possess;
-                if(!(menu&&(menu->replay_active()||menu->cas_open()))&&!demo_render&&!scene_picker){ // ==== map bend ====
+                replay::studio_play::replay_bend()=mod_manager.is_running(viewer::map_bend_play::switch_id)?std::optional(map_bend_play.picked()):std::nullopt; // ==== map bend ==== the Replay Editor's
+                if(!(menu&&(menu->replay_active()||menu->cas_open()))&&!demo_render&&!scene_picker){
                     const auto here=plugin_focus.value_or(at);
                     const auto bend=map_bend_play.frame(mod_manager.is_running(viewer::map_bend_play::switch_id),viewer.map_bend_ready(),{here[0],here[1],here[2]},static_cast<float>(frame_seconds));
                     if(bend.on())viewer.set_map_bend(bend);
                 }
             }
+            if(g_render_bend&&demo_render&&!scene_picker){const auto at=local_skater(lab).position; // ==== map bend ==== a video of a replay that shows it
+                viewer.set_map_bend(map_bend_play.rendered(*g_render_bend,{at[0],at[1],at[2]},static_cast<float>(frame_seconds)));}
             if(menu)menu->set_plugin_overlay(plugin_view&&!held?plugin_hud:std::string(),plugin_view&&!held&&plugin_crosshair);
+            if(menu&&!plugin_mods.empty()){
+                menu->set_plugin_drawings(std::move(plugin_drawings));
+                if(const auto sw=menu->take_help_mod_switch())mod_manager.set_enabled(sw->first,sw->second);
+                std::vector<assets::CrossbarFacts::HelpMod> help; // their lines under Learn > On Screen Help: the mod's own switch
+                for(const auto& p:plugin_mods)if(p->on_screen_help)help.push_back({p->id,p->name,mod_manager.is_running(p->id)});
+                menu->set_help_mods(std::move(help));
+            }
             // ==== pause ==== the world sounds go quiet while the game is held (the MixMap Pause object's gate, AudioEngine::set_world_open);
             // the Replay Editor plays its own sound (TU3: IsInReplay keeps the Pause object off)
             if(viewer::audio::rwac::AudioEngine::enabled())viewer::audio::rwac::AudioEngine::get().set_world_open((!held||(menu&&menu->replay_active()&&!replay_sound_out))&&!(render_cover&&!render_paced)); // (==== replay sound ==== the editor plays its recording's: the held world goes quiet) // (==== demo render ==== a render in the game: quiet until its sound goes into the video)
