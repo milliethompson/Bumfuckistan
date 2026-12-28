@@ -1740,6 +1740,53 @@ int main() {
                           chat_shows(),
                       "Skate 1's HUD: its trick display (hudComponents/trickdisplay) runs and draws, its timer is Skate 1's timerhud, chat shown");
             else std::cout << "    (no SKATE1_DATA: the Skate 1 checks are skipped)\n";
+            if (assets::hud_game_available(G::skate1)) { // the Replay Editor wound back (a new trick a frame), then left: none of them plays on in the game
+                auto* hud = host->trick_display_screen();
+                assets::TrickDisplayInput in;
+                in.available = true; in.line_capacity = 6.f;
+                hud->publish(in);
+                for (int i = 0; i < 100; ++i) {
+                    auto wound = in;
+                    wound.localized_trick_name = i / 10 % 2 ? "Kickflip" : "Heelflip"; wound.sequence_score = 100 + i;
+                    hud->publish(wound, {.new_trick = true});
+                    hud->update(1. / 60.);
+                }
+                hud->publish(in, {.close_tricks = true});
+                bool shown = false;
+                for (int i = 0; i < 300; ++i) {
+                    hud->update(1. / 60.);
+                    std::vector<std::u16string> t;
+                    texts(hud->player()->root(), t);
+                    shown = shown || std::ranges::any_of(t, [](const auto& s) { return s.find(u"lip") != s.npos || s.find(u"LIP") != s.npos; });
+                }
+                check(!shown, "Skate 1's HUD: the tricks of a replay wound back do not go on playing once the editor is left");
+                in.localized_trick_name = "Kickflip"; in.sequence_score = 50;
+                hud->publish(in, {.new_trick = true});
+                bool own = false;
+                for (int i = 0; i < 12 && !own; ++i) { // (the movie takes a few frames to put a trick up, a first one too)
+                    hud->update(1. / 60.);
+                    std::vector<std::u16string> t;
+                    texts(hud->player()->root(), t);
+                    own = std::ranges::any_of(t, [](const auto& s) { return s.find(u"Kickflip") != s.npos || s.find(u"KICKFLIP") != s.npos; });
+                }
+                check(own, "and the next own trick shows");
+                const auto wound_to = [&](const char* name, int score) { // the Replay Editor wound there, then left alone for half a second
+                    auto at = in;
+                    at.localized_trick_name = name; at.sequence_score = score;
+                    hud->jump(at);
+                    for (int i = 0; i < 30; ++i) hud->update(1. / 60.);
+                    std::vector<std::u16string> t;
+                    texts(hud->player()->root(), t);
+                    return std::ranges::any_of(t, [](const auto& s) { return s.find(u"Kickflip") != s.npos || s.find(u"KICKFLIP") != s.npos; });
+                };
+                check(wound_to("Kickflip", 80), "wound back inside a trick, its name stays");
+                check(wound_to("", 60), "and where the replay's records no longer name it");
+                in.sequence_score = 0;
+                hud->publish(in);
+                for (int i = 0; i < 300; ++i) hud->update(1. / 60.); // banked: the movie takes the name away
+                check(wound_to("Kickflip", 50), "wound back into a trick already banked, its name is there again");
+                hud->publish({});
+            }
             press(assets::FeInput::right);
             tick();
             check(style_storage().find("game\ts:skate3") != std::string::npos && host->hud_game() == G::skate3 && !source().starts_with("[Skate") && draws(),

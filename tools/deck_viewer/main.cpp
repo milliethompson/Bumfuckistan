@@ -22201,6 +22201,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     hud_screens.sound=[&](std::uint32_t cue){menu->queue_fe_sound(cue);};
                     hud_screens.fade=[&]{return menu->party_fade();};hud_screens.set_fade=[&](float world,float screen){menu->set_party_fade(world,screen);};
                     menu->set_demo_playing(demo_round_playing()&&!demo_render&&!demo_verify);
+                    const auto show_trick_feed=[&](assets::TrickDisplayScreen& td,const demo_hud::TrickPlayer::Feed& feed){ // a replay's trick records on the display
+                        if(feed.reset){score_feed.watched_reset();hud_editor_input={};if(feed.steps.empty())td.publish(hud_editor_input,{});}
+                        const bool jump=feed.reset&&td.skate1(); // Skate 1's movie queues each new trick: a jump gives it only where it ends
+                        for(const auto& step:feed.steps){assets::TrickDisplayEvents ev{};if(score_feed.watched_step(step,hud_editor_input,ev)&&!jump)td.publish(hud_editor_input,ev);}
+                        if(jump&&!feed.steps.empty())td.jump(hud_editor_input);};
 #if defined(SKATE3_HAS_MISSIONS)
                     const bool hud_party_live=party&&party->running(),hud_round_live=hud_party_live||(online_host&&online_host->running());
 #else
@@ -22218,9 +22223,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         else if(hud_tape_play.active())hud_tape_play.clear(hud_screens);
                         if(auto* td=menu->trick_display_screen();td&&score_feed.loaded()){
                             const auto feed=hud_trick_play.seek(hud_source,hud_notes,t);
-                            if(feed.reset){score_feed.watched_reset();hud_editor_input={};if(feed.steps.empty())td->publish(hud_editor_input,{});}
                             const auto hud_name_before=hud_editor_input.localized_trick_name;
-                            for(const auto& hud_step:feed.steps){assets::TrickDisplayEvents ev{};if(score_feed.watched_step(hud_step,hud_editor_input,ev))td->publish(hud_editor_input,ev);}
+                            show_trick_feed(*td,feed);
                             if(hud_editor_input.localized_trick_name!=hud_name_before)std::cout<<"DEMO_EDITOR trick display at tick "<<t<<": \""<<hud_editor_input.localized_trick_name<<"\" "<<hud_editor_input.sequence_score<<'\n';}
                         if(!std::exchange(hud_editor_shown,true))std::cout<<"DEMO_EDITOR HUD shown from the "<<(editor_demo_file?"demo's":"run's")<<" notes ("<<hud_notes.size()<<")\n";
                     }else if(tas_run&&tas_screen.view_tick()&&!tas_host::state().freeze){ // ==== TAS HUD ==== a viewed tick: the trick display as
@@ -22229,8 +22233,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(const auto* vf=tas_host::viewed_frame(tas_screen.view_tick(),keep);vf&&score_feed.loaded())if(auto* td=menu->trick_display_screen()){
                             const auto feed=demo_hud::trick_feed([](std::uint64_t p)->const online_hud::Record*{const auto& v=tas_host::state().views;
                                 return p<v.size()&&v[p]&&v[p]->trick?&*v[p]->trick:nullptr;},vf->sample.tick,tas_trick_fed);
-                            if(feed.reset){score_feed.watched_reset();hud_editor_input={};if(feed.steps.empty())td->publish(hud_editor_input,{});}
-                            for(const auto& tas_step:feed.steps){assets::TrickDisplayEvents ev{};if(score_feed.watched_step(tas_step,hud_editor_input,ev))td->publish(hud_editor_input,ev);}}
+                            show_trick_feed(*td,feed);}
                         tas_trick_shown=true;
                     }else if(std::exchange(tas_trick_shown,false)){ // the viewing ended: the game's own display again (it goes on from its own state)
                         tas_trick_fed.reset();score_feed.watched_reset();hud_editor_input={};
