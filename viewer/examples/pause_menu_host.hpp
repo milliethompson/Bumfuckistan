@@ -3230,7 +3230,7 @@ public:
             const bool flag=overlay==manual_meter_.get()?settings_.manual_meter:settings_.trick_analyzer;
             if(overlay==manual_meter_.get())manual_meter_->set_enabled(flag&&hud);else trick_analyzer_->set_enabled(flag&&hud);
             overlay->update(dt);
-            if(!pause_fe->active()&&!loading_outro&&flag&&hud)overlay->render(pause_vertices,pause_batches);
+            if(!pause_fe->active()&&!hud_off&&!loading_outro&&flag&&hud)overlay->render(pause_vertices,pause_batches);
         }
         if(hud&&!hud_off&&!editor_hud&&!replay_active()&&!demo_playing_&&!loading_outro)render_plugin_drawings(); // ==== plugins ==== the mods' own HUD parts
         if(phone_list){if(pause_fe->active())phone_list->close();else if(!loading_outro){phone_list->update(dt);phone_list->render(pause_vertices,pause_batches);}}
