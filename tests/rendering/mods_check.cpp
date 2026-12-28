@@ -1809,19 +1809,22 @@ int main() {
                 tick();
                 check(host->hud_game() == G::skate3 && style_storage().find("game\ts:skate3") != std::string::npos, "and back to Skate 3's for the rest");
             }
-            // ==== Classic Look ==== on, it sets the HUD (the map's game), whatever HUD Style picks or does; off, HUD Style's pick is back
+            // ==== Classic Look ==== on while HUD Style runs, HUD Style's pick owns the HUD (user 2026-12-28); HUD Style
+            // off, Classic Look's row decides; Classic Look off, HUD Style's pick is back
             if (assets::hud_game_available(G::skate2)) {
                 assets::set_map_game(G::skate2);
                 mm.set_enabled("classic-look", true);
                 pump();
                 tick();
-                check(host->hud_game() == G::skate2, "Classic Look on a Skate 2 map: Skate 2's HUD");
+                check(host->hud_game() == G::skate3, "Classic Look on but HUD Style running: HUD Style's pick owns the HUD");
                 mm.set_enabled("hud-style", false);
                 pump();
                 tick();
-                check(host->hud_game() == G::skate2, "HUD Style off leaves Classic Look's HUD");
+                check(host->hud_game() == G::skate2, "HUD Style off: Classic Look's row gives the Skate 2 map's HUD");
                 mm.set_enabled("hud-style", true);
                 pump();
+                tick();
+                check(host->hud_game() == G::skate3, "HUD Style on again: its pick owns the HUD again");
                 mm.set_enabled("classic-look", false);
                 pump();
                 tick();

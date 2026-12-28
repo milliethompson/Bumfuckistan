@@ -3461,7 +3461,8 @@ public:
         assets::HostSettingRow status;
         status.label = true;
         status.title_now = [this]() -> std::string {
-            if (assets::classic_look().on) return "The HUD is set by Classic Look while it is on";
+            if (assets::classic_look().on)
+                return "Classic Look is on too; while this mod runs its pick owns the HUD (its colours, effects and camera still apply)";
             if (game_ == assets::HudGame::skate3) return "The pause menu and the other menus stay Skate 3's";
             if (!assets::hud_game_available(game_))
                 return std::string("Needs your ") + assets::hud_game_name(game_) + " game files (the launcher's settings)";
@@ -3472,7 +3473,10 @@ public:
         rows.push_back(std::move(status));
         screens.push_back(screen("hud-style", "HUD Style", std::move(rows)));
     }
-    void stop() override { assets::set_hud_style_pick(assets::HudGame::skate3); }
+    void stop() override {
+        assets::set_hud_style_active(false); // Classic Look's hud row is the HUD again while it is on
+        assets::set_hud_style_pick(assets::HudGame::skate3);
+    }
 
 private:
     assets::HudGame game_ = assets::HudGame::skate3;
@@ -3484,7 +3488,10 @@ private:
     static std::string key_of(assets::HudGame game) {
         return game == assets::HudGame::skate2 ? "skate2" : game == assets::HudGame::skate1 ? "skate1" : "skate3";
     }
-    void publish() const { assets::set_hud_style_pick(game_); }
+    void publish() const {
+        assets::set_hud_style_pick(game_);
+        assets::set_hud_style_active(true); // this mod running: its pick owns the HUD over Classic Look's row
+    }
 };
 
 // ==== Classic Look ==== (assets/classic_look.hpp; docs/MODDING.md "Classic Look") the HUD, colours and screen effects of the game the

@@ -55,6 +55,25 @@ int main() {
     set_classic_look({}); // off again: HUD Style's own pick comes back, the map's colours
     CHECK(look_revision() == start + 3 && hud_style_request().game == G::skate1 && look_now().colours == G::skate2);
 
+    // ==== HUD Style owns the HUD while its mod runs (user 2026-12-28) ====
+    // resolver: Classic Look on with its hud row Skate 1, HUD Style's pick Skate 2, active -> Skate 2's HUD,
+    // every other part still Classic Look's
+    CHECK((resolve_look({true, P::skate1, P::skate1, P::same_as_look, P::same_as_look}, G::skate3, G::skate2, true, true, true) ==
+           LookNow{G::skate2, G::skate1, G::skate1, false, G::skate1}));
+    // inactive: Classic Look's hud row decides, as before
+    CHECK((resolve_look({true, P::skate1, P::skate1, P::same_as_look, P::same_as_look}, G::skate3, G::skate2, true, true, false) ==
+           LookNow{G::skate1, G::skate1, G::skate1, false, G::skate1}));
+    // setters: active flips the published HUD and back, and only then
+    const auto before_active = look_revision();
+    set_classic_look({true, P::skate3}); // on, Look = Skate 3: its hud row gives Skate 3
+    set_hud_style_pick(G::skate1);
+    CHECK(hud_style_request().game == G::skate3); // Classic Look's row still owns it while HUD Style is inactive
+    set_hud_style_active(true);
+    CHECK(look_revision() == before_active + 2 && hud_style_request().game == G::skate1 && look_now().hud == G::skate1);
+    set_hud_style_active(false);
+    CHECK(look_revision() == before_active + 3 && hud_style_request().game == G::skate3);
+    set_classic_look({});
+
     if (!failures) std::printf("classic_look: all checks passed\n");
     return failures ? 1 : 0;
 }
