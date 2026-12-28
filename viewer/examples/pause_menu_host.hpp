@@ -2581,6 +2581,7 @@ public:
         loading_outro=false;previous_buttons=0;
         trick_display_hidden_=false;if(hud_abd_)hud_abd_->show(false); // ==== Party Play ==== a party's HUD switches end with its scene
         if(hud_throwmes_)hud_throwmes_->reset();if(hud_dpo_)hud_dpo_->show(false);if(hud_homscoring_)hud_homscoring_->show(false);
+        if(hud_leaderboard_)hud_leaderboard_->show(false); // the next scene shows its own list; one left up stayed on screen after the online game
     }
     assets::SpawnSkaterScreen* spawn_skater_screen()const{return spawn_skater.get();}
     assets::SpawnSkaterModel& spawn_skater_model(){return spawn_model;}
