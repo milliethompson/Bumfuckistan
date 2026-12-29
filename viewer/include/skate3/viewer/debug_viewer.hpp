@@ -720,7 +720,7 @@ public:
     float render_aspect() const; // internal image width / height (the projection's aspect)
     // Replace the pixels of an uploaded UI texture slot (zero-based, same dimensions).
     void update_ui_texture(std::uint32_t slot, const assets::SkateTexture&);
-    void request_close();
+    void request_close(bool by_player = false); // by_player: as the window's X (Win32Window::close)
 
     std::uint64_t presented_frames() const;
     // The world position of a body of the published snapshot (the board: options.board_body_id), nullopt when it has none.

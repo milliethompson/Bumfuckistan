@@ -2350,6 +2350,7 @@ static std::filesystem::path local_or_private(const std::filesystem::path& relat
 // the map's run it began in)
 static std::future<std::vector<update_check::Release>> g_update_job;
 static bool g_update_go=false;
+static bool g_close_game=false; // ==== close game ==== the Close Game row's Yes
 static std::string g_update_tag;
 // ==== skate.Feed ==== one request serves the row and the page: its answer (or why not), whether the row waits to show it, and the
 // newest release's notes (this run's answer, else the copy kept beside the profile)
@@ -25483,6 +25484,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             menu->show_park_popup("#The update needs launcher.exe beside the game: start the launcher and use Settings, Launch, Check now.",{"ID_COMMON_OK"},0,nullptr,"#Check for Updates");}
                     }
                 }
+                // ==== close game ==== the Options tab's Close Game row: No / Yes over the crossbar, then the window's own close,
+                // so the saves, the clips and the session end as they do on the X. Not with the online rows below: those run only while online is on.
+                if(menu->pause_frontend().online_action()=="CloseGame"){menu->pause_frontend().take_online_action();menu->confirm_close_game([]{g_close_game=true;});}
+                if(std::exchange(g_close_game,false)){std::cout<<"CLOSE_GAME picked in the pause menu; the game closes\n";viewer.request_close(true);}
                 if(menu_open&&!online_in)online_for_menu.refresh_sessions(); // the Online Challenge Map's Sessions tab: the server's list while the pause menu is up
                 if(!online_list_hooked){online_list_hooked=true; // the Player List screen (online/friends.swf): the session's other players, by slot
                     if(auto* online_pl=menu->player_list_screen()){
@@ -28588,10 +28593,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(auto* st=last_menu->replay_editor().studio.get()){st->links.sound_pending=nullptr;st->links.save_project=nullptr;st->links.open_demo=nullptr;st->links.travel=nullptr;st->links.render_video=nullptr;st->links.normal_take=nullptr;st->links.open_take=nullptr;}}
         if(validate_job){TerminateProcess(validate_job->process,1);close_headless(*validate_job);validate_job.reset();} // ==== demo validate ==== a check still running goes with the run
         if(pb_auto_demo){pb_auto_demo->to=std::min(pb_auto_demo->to,history.ticks());pb_after_frame();} // ==== PB Leaderboard ==== a PB demo still in its tail: what there is
+        render::close_watchdog_hold(true); // ==== closing ==== packing a clip of some minutes takes longer than the watchdog waits, and the profile is written after it
         if(history.on()&&history.clip_from()){ // ==== demo files v2 ==== the run ends with a clip open (F9 not pressed again, --demo-record): it is saved
             if(const auto saved=save_clip(*history.clip_from(),history.ticks(),demo_record_path.value_or(std::filesystem::path()),"",{},false,clip_frame))std::cout<<"DEMO the open clip is saved as the run ends\n";
             history.close_clip();}
         finish_saves(true); // ==== demo files v2 ==== every clip on disk (and said) before the run ends
+        render::close_watchdog_hold(false);
         if(capture_video){ // test aid SKATE3_CAPTURE_VIDEO: the scene's video is finished as the run ends
             viewer.set_offline_render(0.0,{});
             try{capture_video->close();std::cout<<"CAPTURE video finished: "<<capture_video->frames()<<" frames\n";}catch(const std::exception& e){std::cout<<"CAPTURE video not finished: "<<e.what()<<'\n';}
@@ -28617,6 +28624,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     std::cout<<"UNLOCK_SAVE skate park world "<<here_world->world<<" unloaded: "<<n<<" newly-unlocked marks cleared (828A2A08 -> 82511688)\n";}
         }
 #endif
+        // ==== saves ==== a setting changed on a Game Settings page that is still open as the window closes: leaving the page saves it, and the loop
+        // collects the settings only once the menu is down. Marks the profile dirty only when a stored value changed; written right below.
+        if(const auto* const last_menu=menu?menu.get():carried_loader.get();last_menu&&!stats_profile.path().empty())
+            try{assets::save_hooks::collect_settings(last_menu->game_settings(),stats_profile);}
+            catch(const std::exception& error){std::cerr<<"PROFILE_SAVE settings not collected: "<<error.what()<<'\n';}
         if (stats_profile.dirty() || stats_profile.statistics().pending()) { // (a demo's run starts from the save on the disk: save_again)
             try { stats_profile.write(); }
             catch (const std::exception& error) { std::cerr << "STATS_SAVE " << error.what() << '\n'; }

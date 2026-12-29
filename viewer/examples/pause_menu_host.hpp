@@ -1175,6 +1175,10 @@ public:
             if(pause_fe->active()&&!pause_fe->closed())pause_fe->toggle();
             if(yes)yes();},"ID_COMMON_WARNING_TITLE",assets::PopupWait{!yes_first});
     }
+    void confirm_close_game(std::function<void()> yes){ // ==== close game ==== (an edited park is kept in memory only until Save Park, also while in another place)
+        auto question=crossbar_model->close_game_question();
+        if(park_session::park.dirty)question+=" Changes to your park that you have not saved will be lost.";
+        confirm_crossbar_row(std::move(question),std::move(yes));}
     // 0x8270A398 event 0: the duplicate-name check, then sub_82511FC0 (new file or overwrite) with TU3's popups.
     void save_park_checked(){
         const auto write=[this](std::optional<std::uint32_t> overwrite,std::vector<std::uint8_t> screenshot,std::vector<std::uint8_t> thumbnail){
@@ -3636,6 +3640,7 @@ private:
         }catch(const std::exception& e){std::cerr<<"Skate 1 strings unavailable: "<<e.what()<<'\n';}
         for(std::size_t k=dlc_strings.size();k-->1;)dlc_strings[k-1]->set_fallback(dlc_strings[k]);
         if(!dlc_strings.empty())localization->set_fallback(dlc_strings.front());
+        localization->use_plain_words(language); // ==== plain words ==== no Xbox in what the player reads
         return localization;
     }
 public:

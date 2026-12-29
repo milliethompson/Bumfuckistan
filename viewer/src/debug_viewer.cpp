@@ -6587,7 +6587,7 @@ float DebugViewer::render_aspect() const { impl_->wait_inputs();
     return e.height ? static_cast<float>(e.width) / static_cast<float>(e.height) : 16.f / 9.f;
 }
 void DebugViewer::update_ui_texture(std::uint32_t slot, const assets::SkateTexture& texture) { impl_->join_render(); impl_->renderer->update_ui_texture(slot, texture); }
-void DebugViewer::request_close() { impl_->join_render(); impl_->window->close(); }
+void DebugViewer::request_close(bool by_player) { impl_->join_render(); impl_->window->close(by_player); }
 std::uint64_t DebugViewer::presented_frames() const { return impl_->presented; }
 std::optional<std::array<float, 3>> DebugViewer::body_position(std::uint32_t stable_id) const {
     if (const BodyTransform* b = impl_->body(stable_id)) return std::array<float, 3>{b->position[0], b->position[1], b->position[2]};
