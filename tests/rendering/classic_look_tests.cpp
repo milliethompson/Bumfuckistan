@@ -13,38 +13,31 @@ int main() {
     using P = LookPick;
     const G games[] = {G::skate1, G::skate2, G::skate3};
 
-    // mod off, the effects switch off: HUD Style's pick, the map's own colours, the game's own bloom, whatever the rows say
+    // mod off: HUD Style's pick, the map's own colours, the game's own bloom, whatever the rows say
     for (const G map : games)
         for (const G pick : games)
-            CHECK((resolve_look({false, P::skate1, P::skate2, P::skate1, P::off}, map, pick, true, true, false, false) == LookNow{pick, map, G::skate3, false}));
+            CHECK((resolve_look({false, P::skate1, P::skate2, P::skate1, P::off}, map, pick, true, true) == LookNow{pick, map, G::skate3, false}));
 
     // Match Map (the defaults) follows the map, not HUD Style
-    for (const G map : games) CHECK((resolve_look({.on = true}, map, G::skate2, true, true, false, true) == LookNow{map, map, map, false, map}));
+    for (const G map : games) CHECK((resolve_look({.on = true}, map, G::skate2, true, true) == LookNow{map, map, map, false, map}));
 
     // each row's own pick over Look
-    CHECK((resolve_look({true, P::skate2, P::skate1, P::same_as_look, P::skate3}, G::skate3, G::skate3, true, true, false, true) ==
+    CHECK((resolve_look({true, P::skate2, P::skate1, P::same_as_look, P::skate3}, G::skate3, G::skate3, true, true) ==
            LookNow{G::skate1, G::skate2, G::skate3, false, G::skate2}));
-    CHECK((resolve_look({true, P::match_map, P::same_as_look, P::skate3, P::skate2}, G::skate1, G::skate3, true, true, false, true) ==
+    CHECK((resolve_look({true, P::match_map, P::same_as_look, P::skate3, P::skate2}, G::skate1, G::skate3, true, true) ==
            LookNow{G::skate1, G::skate3, G::skate2, false, G::skate1}));
-    // effects off (the row, the switch on)
-    CHECK((resolve_look({true, P::skate1, P::same_as_look, P::same_as_look, P::off}, G::skate1, G::skate3, true, true, false, true) ==
+    // effects off
+    CHECK((resolve_look({true, P::skate1, P::same_as_look, P::same_as_look, P::off}, G::skate1, G::skate3, true, true) ==
            LookNow{G::skate1, G::skate1, G::skate3, true, G::skate1}));
     // Look = Skate 1 on a Skate 3 map
-    CHECK((resolve_look({true, P::skate1}, G::skate3, G::skate3, true, true, false, true) == LookNow{G::skate1, G::skate1, G::skate1, false, G::skate1}));
+    CHECK((resolve_look({true, P::skate1}, G::skate3, G::skate3, true, true) == LookNow{G::skate1, G::skate1, G::skate1, false, G::skate1}));
     // the camera's own pick, and Skate 3's without the disc
-    CHECK((resolve_look({.on = true, .look = P::skate1, .camera = P::skate2}, G::skate1, G::skate3, true, true, false, true).camera == G::skate2));
-    CHECK((resolve_look({.on = true, .look = P::skate1, .camera = P::skate2}, G::skate1, G::skate3, true, false, false, true).camera == G::skate3));
+    CHECK((resolve_look({.on = true, .look = P::skate1, .camera = P::skate2}, G::skate1, G::skate3, true, true).camera == G::skate2));
+    CHECK((resolve_look({.on = true, .look = P::skate1, .camera = P::skate2}, G::skate1, G::skate3, true, false).camera == G::skate3));
     // a missing disc falls back, part by part
-    CHECK((resolve_look({true, P::skate1, P::skate2}, G::skate3, G::skate3, false, true, false, true) == LookNow{G::skate2, G::skate3, G::skate3, false, G::skate3}));
-    CHECK((resolve_look({true, P::match_map, P::same_as_look, P::skate1}, G::skate2, G::skate3, true, false, false, true) ==
+    CHECK((resolve_look({true, P::skate1, P::skate2}, G::skate3, G::skate3, false, true) == LookNow{G::skate2, G::skate3, G::skate3, false, G::skate3}));
+    CHECK((resolve_look({true, P::match_map, P::same_as_look, P::skate1}, G::skate2, G::skate3, true, false) ==
            LookNow{G::skate3, G::skate1, G::skate3, false, G::skate3}));
-
-    // Video Settings > Classic Effects: without the mod each map has its own game's effects and nothing else changes; off, no row brings one
-    for (const G map : games) CHECK((resolve_look({}, map, G::skate2, true, true, false, true) == LookNow{G::skate2, map, map, false}));
-    CHECK((resolve_look({}, G::skate1, G::skate3, false, true, false, true).effects == G::skate3)); // no disc
-    for (const P pick : {P::same_as_look, P::skate1, P::skate2, P::skate3, P::off})
-        CHECK((resolve_look({.on = true, .look = P::skate1, .effects = pick}, G::skate2, G::skate3, true, true, false, false) ==
-               LookNow{G::skate1, G::skate1, G::skate3, false, G::skate1}));
 
     // the setters publish the HUD; look_revision moves only when the result changes (nothing here depends on the discs)
     const auto start = look_revision();
@@ -65,10 +58,10 @@ int main() {
     // ==== HUD Style owns the HUD while its mod runs (user 2026-12-28) ====
     // resolver: Classic Look on with its hud row Skate 1, HUD Style's pick Skate 2, active -> Skate 2's HUD,
     // every other part still Classic Look's
-    CHECK((resolve_look({true, P::skate1, P::skate1, P::same_as_look, P::same_as_look}, G::skate3, G::skate2, true, true, true, true) ==
+    CHECK((resolve_look({true, P::skate1, P::skate1, P::same_as_look, P::same_as_look}, G::skate3, G::skate2, true, true, true) ==
            LookNow{G::skate2, G::skate1, G::skate1, false, G::skate1}));
     // inactive: Classic Look's hud row decides, as before
-    CHECK((resolve_look({true, P::skate1, P::skate1, P::same_as_look, P::same_as_look}, G::skate3, G::skate2, true, true, false, true) ==
+    CHECK((resolve_look({true, P::skate1, P::skate1, P::same_as_look, P::same_as_look}, G::skate3, G::skate2, true, true, false) ==
            LookNow{G::skate1, G::skate1, G::skate1, false, G::skate1}));
     // setters: active flips the published HUD and back, and only then
     const auto before_active = look_revision();

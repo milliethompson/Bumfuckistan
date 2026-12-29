@@ -3537,8 +3537,6 @@ public:
         row("HUD", "hud", &assets::ClassicLook::hud, part);
         row("Colours", "colours", &assets::ClassicLook::colours, part);
         row("Screen Effects", "effects", &assets::ClassicLook::effects, effects);
-        rows.back().enabled = assets::classic_effects; // their switch: Video Settings > Classic Effects
-        rows.back().text = [text = rows.back().text] { return assets::classic_effects() ? text() : std::string("Off (Video Settings)"); };
         row("Camera", "camera", &assets::ClassicLook::camera, part);
         assets::set_classic_look(picks_);
         assets::HostSettingRow status;

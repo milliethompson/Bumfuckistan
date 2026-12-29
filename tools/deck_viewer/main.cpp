@@ -4656,9 +4656,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 road_camera=config.road_camera.value_or(false); // ==== road camera ==== an older file without the key: off
                 if(config.skate2_data&&!config.skate2_data->empty())_putenv_s("SKATE2_DATA",config.skate2_data->c_str()); // ==== online ==== where online_facts::Skate2Tricks::find_db_big looks first
                 if(config.skate1_data&&!config.skate1_data->empty())_putenv_s("SKATE1_DATA",config.skate1_data->c_str()); // ==== skate 1 world ==== the Skate 1 disc image / data folder assets::find_skate1_data reads
-                // ==== Classic Look ==== Video Settings > Classic Effects; written once, so the launcher lists it (after the two paths: the games are looked up once)
-                assets::set_classic_effects(g_session_config.classic_effects.value_or(config.classic_effects.value_or(false)));
-                if (!config.classic_effects) playtest_config::save_setting(argv[i], "classic_effects", "off", playtest_config::classic_effects_description);
                 if(config.skate_it_data&&!config.skate_it_data->empty())_putenv_s("SKATE_IT_DATA",config.skate_it_data->c_str()); // ==== skate it world ==== the decrypted Skate It image / Dolphin extract assets::find_skate_it_data reads
                 { // ==== foreign cosmetics ==== Edit Skater's Y filter: the sources shown (config.ini cosmetics_sources), saved when it changes
                     auto& cas_filter=viewer::host::PauseMenuHost::cas_session();
@@ -7511,8 +7508,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             video.msaa_max=[&]{return viewer.max_msaa_samples();};
             video.colour_grade={[&]{return g_session_colour_grade.value_or(colour_grade_setting);},[&](bool on){
                 g_session_colour_grade=on;viewer.set_colour_grade(on);std::cout<<"COLOUR_GRADE "<<(on?"on":"off")<<" (Video Settings)\n";}};
-            video.classic_effects={assets::classic_effects,[](bool on){ // ==== Classic Look ====
-                g_session_config.classic_effects=on;assets::set_classic_effects(on);std::cout<<"CLASSIC_EFFECTS "<<(on?"on":"off")<<" (Video Settings)\n";}};
             const auto vulkan_word=[](render::VulkanMode m){return std::string(m==render::VulkanMode::v1_3?"vulkan_1_3":m==render::VulkanMode::v1_2?"vulkan_1_2":"auto");};
             video.vulkan={[&,vulkan_word]{return g_session_config.vulkan.value_or(vulkan_word(options.vulkan));},[&,vulkan_word](std::string v){
                 g_session_config.vulkan=v;std::cout<<"VIDEO vulkan "<<v<<" (this renderer was made with "<<vulkan_word(vulkan_running)<<")\n";}};
