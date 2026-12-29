@@ -88,6 +88,8 @@ struct CasPartGeometry {
     // the descriptors (probe 2026-12-22: all 184 Skate 1 marquee components have exactly as many instances as distinct
     // vertex buffers). 0 when the buffer was not resolved.
     std::uint64_t vertex_buffer_key = 0;
+    std::vector<float> hair_blend; // ==== Skate 1 / 2 pros ==== Skate 1 hair, per vertex: 0 its fringe strands, 1 the hair (paint_skate1_hair); empty: no such pair
+    std::array<std::array<float, 3>, 2> hair_tints{{{1.f, 1.f, 1.f}, {1.f, 1.f, 1.f}}}; // and its two colours (skate1_hair_tints), where asked for
     bool ropa() const { return shader_variant.size() > 5 && shader_variant.ends_with("_ropa"); } // a *_ropa material_character
 };
 // hair_uv2: a Hair part must carry TEXCOORD_1 (the CAS hair's secondary UVs, glb_to_skater); a marquee character's "Hair" slot may
@@ -217,6 +219,9 @@ void tint_cas_albedo(SkateTexture& albedo, const std::array<float, 3>& base);
 // ==== online ==== the maps (of "normal", "specular", "alpha") the part's program samples that `in` does not bind:
 // build_cas_part_material throws for one. Empty when the variant or its program is unknown.
 std::vector<std::string> cas_part_missing_channels(const CasPartMaterialInput& in, const CasBankContext& ctx);
+// Another game's part: a flat 1 x 1 map in place of each of those (a flat normal, a dim specular, an opaque alpha), so the part keeps its
+// native bank, lit and shadowed like the rest. Returns the channels filled. PROVISIONAL: their values.
+std::vector<std::string> fill_missing_maps(CasPartMaterialInput& in, const CasBankContext& ctx);
 struct CasPartMaterial {
     std::vector<MaterialMap> maps;
     SkateTexture albedo;

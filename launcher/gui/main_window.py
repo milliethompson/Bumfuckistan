@@ -512,8 +512,8 @@ class MainWindow(QMainWindow):
         self.SAVED_SKATERS_PAGE = self.ui.pages.addWidget(self.saved_skaters)
         self.saved_skaters_button = QPushButton("Saved Skaters")
         self.ui.sideLayout.insertWidget(self.ui.sideLayout.indexOf(self.cfss_importer_button) + 1, self.saved_skaters_button)
-        # ==== Reel ==== (every player) the demos and saved replays: exported, renamed, deleted, rendered (gui/reel_page.py)
-        self.reel = ReelPage(lambda: str(self.services.settings.get("game.executable") or ""), self.services.paths.data / "reel",
+        # ==== Reel ==== (every player) the demos, saved replays and videos: exported, renamed, deleted (gui/reel_page.py)
+        self.reel = ReelPage(lambda: str(self.services.settings.get("game.executable") or ""), self.services.paths.data / "reel", self._work,
                              self.services.settings.load()["ui"].get("reel_view", "list"), lambda view: self.services.settings.set("ui.reel_view", view))
         self.REEL_PAGE = self.ui.pages.addWidget(self.reel)
         self.reel_button = QPushButton("Reel")

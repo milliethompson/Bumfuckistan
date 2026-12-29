@@ -336,6 +336,24 @@ int main() {
                   "every set is played once, the best one again at the end");
         }
 
+        { // ==== city layer ==== the player built during the run: a clip shows the map its last tick was skated on
+            using Lines = std::vector<std::string>;
+            demo::Header start;
+            start.world = {"prop\tbin", "city\t01"};
+            demo::History h;
+            h.begin(start);
+            for (int i = 0; i < 30; ++i) h.record(demo::Row{});
+            const auto world = [&](std::uint64_t from, std::uint64_t to) { return h.copy_clip(from, to)->header.world; };
+            check(world(0, 30) == start.world && h.world() == start.world, "nothing built since the load: the header's lines");
+            h.change_world(10, {"city\t02"});
+            h.change_world(20, {});
+            check(world(0, 10) == start.world && world(0, 11) == Lines{"city\t02"} && world(15, 20) == Lines{"city\t02"}, "from the tick of a change on, its lines");
+            check(world(5, 21).empty() && h.world().empty() && h.header().world == start.world, "the last change counts, and the run's own start is kept");
+            h.begin(start);
+            h.record(demo::Row{});
+            check(world(0, 1) == start.world, "a new run starts without the last one's changes");
+        }
+
         { // ==== demo start ==== the last marked teleport that leaves the skater time to land before the clip
             demo::File f;
             f.notes = {{40, "start", "1"}, {100, "start_prop", "a 1,2"}, {100, "start", "1"}, {100, "hold", "1"}, {500, "start_prop", "b 3"}, {500, "start", "1"},
@@ -382,6 +400,13 @@ int main() {
         const auto named = demo::History::rename_clip(one, "My Line");
         check(named == std::pair(dir / "My Line.s3demo", std::string()) && fs::exists(named.first) && !fs::exists(one), "renamed");
         check(demo::History::rename_clip(named.first, "my line").second.empty() && fs::exists(dir / "my line.s3demo"), "only the case changed");
+        // ==== quick export ==== a video by the same rules, its ending kept whether it is typed or not
+        const auto video = dir / "replay-1.mp4";
+        { skate3::io::ofstream(video) << "1"; skate3::io::ofstream(dir / "other.mp4") << "2"; }
+        check(demo::History::rename_clip(video, "other.MP4", "video") == std::pair(video, std::string("A video named other already exists")) && fs::exists(video),
+              "a name another video has is refused");
+        check(demo::History::rename_clip(video, "My Line.mp4", "video") == std::pair(dir / "My Line.mp4", std::string()) && fs::exists(dir / "My Line.mp4") &&
+                  !fs::exists(video) && fs::exists(dir / "my line.s3demo"), "a video renamed");
     } catch (const std::exception& e) {
         std::cout << "  FAIL exception: " << e.what() << '\n';
         ++failures;

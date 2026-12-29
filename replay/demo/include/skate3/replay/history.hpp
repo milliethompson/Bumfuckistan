@@ -36,6 +36,7 @@ public:
         events_.clear();
         notes_.clear();
         taint_.reset();
+        world_changes_.clear();
         clip_from_.reset();
         on_ = true;
     }
@@ -66,6 +67,11 @@ public:
         return true;
     }
     const std::optional<std::pair<std::uint64_t, std::string>>& tainted() const { return taint_; }
+
+    // ==== city layer ==== The player changed what is built on the map: the header's "world" lines as they are from this tick on. A clip that
+    // reaches it takes them, so that the Replay Editor shows the map he skated (a re-run from the load cannot: the caller taints the run).
+    void change_world(std::uint64_t tick, std::vector<std::string> lines) { world_changes_.emplace_back(tick, std::move(lines)); }
+    const std::vector<std::string>& world() const { return world_changes_.empty() ? header_.world : world_changes_.back().second; }
 
     // F9's clip: open from a tick (--demo-record: from the first), and closed once saved.
     void open_clip(std::uint64_t from) { clip_from_ = from; }
@@ -108,6 +114,7 @@ public:
         }
         c.header.clip = std::make_pair(from, to);
         if (taint_ && taint_->first < to) c.header.unverifiable = taint_->second;
+        for (const auto& [tick, lines] : world_changes_) if (tick < to) c.header.world = lines;
         return c;
     }
     // `track`: the clip's recorded frames (track.hpp), for the Replay Editor to play it at once; `sound`: what they sounded like (File::sound).
@@ -167,19 +174,21 @@ public:
         return name;
     }
 
-    // A demo renamed as typed (Rename Demo, Save Demo), never over another: the file it is now, and why it kept its name ("" = none).
-    static std::pair<std::filesystem::path, std::string> rename_clip(const std::filesystem::path& file, std::string_view typed) {
+    // A demo (Rename Demo, Save Demo) or `what` else (a video: Quick Export's Name Video) renamed as typed, its ending kept, never over
+    // another: the file it is now, and why it kept its name ("" = none).
+    static std::pair<std::filesystem::path, std::string> rename_clip(const std::filesystem::path& file, std::string_view typed, const std::string& what = "demo") {
         std::string why;
-        const auto name = clean_name(typed, &why);
-        if (!name) return {file, "Demo name not changed: " + why};
-        const std::string stem = skate3::io::name_text(file.stem());
-        if (*name == stem) return {file, {}};
-        const auto to = file.parent_path() / (*name + ".s3demo");
+        auto name = clean_name(typed, &why);
+        if (!name) return {file, "Name not changed: " + why};
+        const std::string stem = skate3::io::name_text(file.stem()), ending = skate3::io::name_text(file.extension());
         const auto lower = [](std::string s) { for (auto& c : s) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c); return s; };
+        if (name->size() > ending.size() && lower(*name).ends_with(lower(ending))) name->resize(name->size() - ending.size()); // (typed with its ending)
+        if (*name == stem) return {file, {}};
+        const auto to = file.parent_path() / (*name + ending);
         std::error_code ec;
-        if (lower(*name) != lower(stem) && skate3::io::exists(to, ec)) return {file, "A demo named " + *name + " already exists"}; // (only the case changed: the same file)
+        if (lower(*name) != lower(stem) && skate3::io::exists(to, ec)) return {file, "A " + what + " named " + *name + " already exists"}; // (only the case changed: the same file)
         skate3::io::rename(file, to, ec);
-        if (ec) return {file, "The demo could not be renamed"};
+        if (ec) return {file, "The " + what + " could not be renamed"};
         return {to, {}};
     }
 
@@ -190,6 +199,7 @@ private:
     std::vector<Teleport> events_;
     std::vector<Note> notes_;
     std::optional<std::pair<std::uint64_t, std::string>> taint_;
+    std::vector<std::pair<std::uint64_t, std::vector<std::string>>> world_changes_; // in tick order
     std::optional<std::uint64_t> clip_from_;
 };
 

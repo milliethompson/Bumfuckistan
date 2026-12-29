@@ -63,6 +63,7 @@
 #include "skate3/assets/local_cas_graphics.hpp"
 #include "skate3/assets/custom_cosmetics.hpp" // ==== Custom Cosmetics ==== the items' thumbnails
 #include "skate3/assets/foreign_cosmetics.hpp" // ==== foreign cosmetics ==== Skate 2 / Skate 1 items' thumbnails
+#include "skate3/assets/foreign_pros.hpp" // ==== Skate 1 / 2 pros ====
 #include "skate3/assets/host_settings.hpp" // ==== foreign cosmetics ==== the Filter popup is a host settings screen
 #include "skate3/assets/mod_icons.hpp" // ==== mods list ==== the launcher's mod pictures
 #include "skate3/assets/skate2_world.hpp" // ==== skate 2 world ==== find_skate2_data
@@ -2219,6 +2220,7 @@ public:
     // field the Free Play / Call Skater rows read. The party lists name a pro by its collection (load_skaters), the rows by the
     // recipe field: either matches. nullopt without db.big or for an unknown name.
     std::optional<bool> marquee_regular_stance(std::string_view name)const{
+        if(const auto* pro=assets::find_foreign_pro(name))return pro->regular; // ==== Skate 1 / 2 pros ====
         if(!sound_db)return std::nullopt;
         const auto& db=*sound_db;
         const auto* root=db.find_collection("characters_marquee","default");
@@ -2606,7 +2608,23 @@ public:
         if(import_skater_)report(*import_skater_);
         if(create_skater_)report(*create_skater_);
     }
-    bool can_reuse_for(const PauseMenuOptions& o)const{return (!o.mission_entries||bool(entry_screen))&&roster_unlocks_==o.unlocked_skater_recipes&&roster_all_==o.all_skaters;}
+    bool can_reuse_for(const PauseMenuOptions& o)const{return (!o.mission_entries||bool(entry_screen))&&roster_unlocks_==o.unlocked_skater_recipes&&roster_all_==o.all_skaters&&roster_foreign_==foreign_pros_shown().size();}
+    // ==== Skate 1 / 2 pros ==== (assets/foreign_pros.hpp) the ones this game can show: their game is set up and not switched off
+    // (config.ini cosmetics_sources, Edit Skater's Y filter)
+    static std::vector<const assets::ForeignPro*> foreign_pros_shown(){
+        std::vector<const assets::ForeignPro*> out;
+        for(const auto& p:assets::foreign_pros())if(cas_session().shown.has(p.game())&&assets::foreign_pro_available(p))out.push_back(&p);
+        return out;
+    }
+    // ... as rows after Skate 3's, under a heading of their game and group as Skate 3's have
+    static void add_foreign_pros(std::vector<assets::SpawnSkaterModel::Row>& rows){
+        const auto text=[](std::string_view s){return std::u16string(s.begin(),s.end());};
+        std::u16string heading;
+        for(const auto* p:foreign_pros_shown()){
+            if(const auto h=text(std::string(assets::cosmetic_source_title(p->game()))+(p->pro?" Pros:":" Others:"));h!=heading)rows.push_back({"",heading=h,true,false});
+            rows.push_back({std::string(p->recipe),text(p->name),false,false,true,p->regular});
+        }
+    }
     void prepare_mode(std::string_view mode){
         // ==== Call Skater ==== only a stack that is up: a screen still playing its outro (Call Skater leaving the set) left the
         // front end closed, where toggle() would open the crossbar (and the arrival's --menu-open toggle then closed it again)
@@ -2649,8 +2667,8 @@ public:
             auto& rows=spawn_model.rows;
             auto header=std::find_if(rows.begin(),rows.end(),[&](const auto& r){return r.header&&r.name==title;});
             if(header==rows.end()){ // a new group: pros before others
-                auto at=rows.end();
-                if(fields[0]=="pro")at=std::find_if(rows.begin(),rows.end(),[](const auto& r){return r.header&&r.name==u"Other Skaters:";});
+                auto at=std::find_if(rows.begin(),rows.end(),[](const auto& r){return r.header&&r.name.starts_with(u"Skate ");}); // (before Skate 2's / 1's: add_foreign_pros)
+                if(fields[0]=="pro")at=std::find_if(rows.begin(),at,[](const auto& r){return r.header&&r.name==u"Other Skaters:";});
                 at=rows.insert(at,{"",title,true,false});
                 rows.insert(at+1,std::move(row));
             } else {
@@ -3543,6 +3561,7 @@ public:
 private:
     std::vector<std::string> roster_unlocks_;
     bool roster_all_=false;
+    std::size_t roster_foreign_=0; // ==== Skate 1 / 2 pros ==== how many the lists were built with
     assets::WelcomeSetupModel welcome_model;
     std::unique_ptr<assets::WelcomeSetupScreen> welcome_setup;
     PauseMenuHost()=default;
@@ -3635,7 +3654,7 @@ public:
     }
 private:
     void build(PauseMenuOptions& o, const assets::RetailFrontendFiles& frontend_files) {
-        roster_unlocks_=o.unlocked_skater_recipes;roster_all_=o.all_skaters;
+        roster_unlocks_=o.unlocked_skater_recipes;roster_all_=o.all_skaters;roster_foreign_=foreign_pros_shown().size();
         audio_volume=std::clamp(o.audio_volume,0.f,1.f);mute_audio=o.mute_audio;
         const auto& db_path = db_path_;
         if(skate3::io::is_regular_file(db_path)){try{sound_db=assets::shared_attrib_database(db_path);}catch(const std::exception& e){std::cerr<<"FE_AUDIO database unavailable: "<<e.what()<<'\n';}}
@@ -4033,6 +4052,7 @@ private:
                 st.links.edits_dir=o.replay_edits_dir.empty()?std::filesystem::path("local")/"replay-edits":o.replay_edits_dir;
                 st.links.videos_dir=std::filesystem::absolute(st.links.edits_dir.parent_path()/"videos"); // beside the edits (the playtest: gamedata\videos, as Render Video)
                 st.links.skies_dir=std::filesystem::absolute(std::filesystem::path("local")/"mod-data"/"graphics-overhaul"/"skies"); // the Graphics tab's skies (the Graphics Overhaul's folder: ModManager's data dir "local")
+                st.links.ray_tracing_missing=render::host_ray_tracing_missing(); // ==== ray tracing ====
                 wchar_t module[MAX_PATH]{};
                 const std::filesystem::path exe_dir=GetModuleFileNameW(nullptr,module,MAX_PATH)?std::filesystem::path(module).parent_path():std::filesystem::path();
                 st.links.fx_roots=replay::studio_play::fx_roots(o.replay_fx_dirs,exe_dir);
@@ -4436,7 +4456,9 @@ private:
                     }
                     std::stable_sort(keyed.begin(),keyed.end(),[](const auto& a,const auto& b){return a.first<b.first;});
                     for(auto& k:keyed)out.push_back(std::move(k.second));
-                    std::cout<<"PARTY_PLAY "<<out.size()<<" skaters from db.big characters_marquee\n";
+                    for(const auto* p:foreign_pros_shown()) // ==== Skate 1 / 2 pros ==== after Skate 3's, each with his game
+                        out.push_back({std::string(p->recipe),"#"+std::string(p->name)+" ("+assets::cosmetic_source_title(p->game())+")"});
+                    std::cout<<"PARTY_PLAY "<<out.size()<<" skaters ("<<keyed.size()<<" from db.big characters_marquee)\n";
                     return out;};
                 party_setup_->load_locations=[this]{
                     auto lists=party_play_locations?party_play_locations():std::array<std::vector<assets::PartyPlaySetupScreen::Location>,4>{};
@@ -4655,27 +4677,30 @@ private:
                 fe_images["photo:career"]={*career_photo_slot_,kCareerPhotoWidth,kCareerPhotoHeight};
                 pause_textures.push_back(std::move(photo));}
             // ==== career story ==== the team logos from the GAME: the choices are the children of db.big's
-            // challenge_team_logos/predefined (name `logo_<x>`, asset id text in field C25F26D48CEABD7C) and each picture is
-            // data/fe/cas/logos/logo_object_team_logo_<x>_mat.rx2 of fedynamic.big (as the start-up preview reads them). The
+            // challenge_team_logos/predefined (name `logo_<x>`, asset id text in field C25F26D48CEABD7C), an opposing team's brand logo
+            // the children of .../brands. The picture is the texture of that id in createacharacter.big, 256 x 128 and cut out (TU3 825A5B20:
+            // "content/createacharacter/texture/%s"; by id AddTextureByAssetID 825E1DC8). NOT fedynamic.big's
+            // fe/cas/logos/logo_object_team_*logo_<x>_mat: those are Edit Skater's thumbnails, the logo on a dark tile. The
             // converted private/menu/teamlogos list is only the fallback when the archives are not there.
-            if(const auto* logo_db=park_db?park_db:sound_db.get();logo_db&&o.game_big_dir&&skate3::io::is_regular_file(*o.game_big_dir/"fedynamic.big"))try{
+            if(const auto* logo_db=park_db?park_db:sound_db.get();logo_db&&o.game_big_dir)try{
                 if(const auto* predefined=logo_db->find_collection("challenge_team_logos","predefined")){
-                    const assets::BigArchive frontend(*o.game_big_dir/"fedynamic.big");
+                    const auto* brands=logo_db->find_collection("challenge_team_logos","brands");
+                    const assets::BigArchive characters(assets::find_createacharacter_big(*o.game_big_dir));
+                    std::size_t brand_count=0;
                     for(const auto& collection:logo_db->collections()){
-                        if(collection.class_key!=predefined->class_key||collection.parent!=predefined->key)continue;
+                        const bool brand=brands&&collection.parent==brands->key;
+                        if(collection.class_key!=predefined->class_key||(!brand&&collection.parent!=predefined->key))continue;
                         const auto field=logo_db->resolve_field(collection,0xC25F26D48CEABD7Cull);
                         auto name=logo_db->name(collection.key);
                         if(!field||!field->value||!field->value->is_text()||!name.starts_with("logo_"))continue;
                         char asset[32];std::snprintf(asset,sizeof asset,"0x%016llx",std::stoull(field->value->text(),nullptr,0));
-                        const std::string file="data/fe/cas/logos/logo_object_team_logo_"+name.substr(5)+"_mat.rx2";
-                        const auto* entry=frontend.find(file);if(!entry)continue;
-                        const auto rx2_bytes=frontend.read(*entry);
-                        const auto rx2=assets::parse_rx2(rx2_bytes,file);
-                        auto decoded=assets::decode_rx2_ui_textures(rx2_bytes,file);
-                        if(decoded.empty()||rx2.textures.empty())continue;
-                        fe_images[std::string("teamlogo:")+asset]={static_cast<std::uint32_t>(pause_textures.size()),rx2.textures.front().width,rx2.textures.front().height};
+                        const auto file="data/content/createacharacter/texture/"+std::string(asset)+".rx2";
+                        const auto* entry=characters.find(file);if(!entry)continue;
+                        auto decoded=assets::decode_rx2_ui_textures(characters.read(*entry),file);
+                        if(decoded.empty())continue;
+                        fe_images["teamlogo:"+(brand?"brand_"+name.substr(5):std::string(asset))]={static_cast<std::uint32_t>(pause_textures.size()),decoded.front().width,decoded.front().height};
                         pause_textures.push_back(std::move(decoded.front()));
-                        retail_logos_.push_back({name,asset});}
+                        if(brand)++brand_count;else retail_logos_.push_back({name,asset});}
                     // ==== team mode ==== the logos of an unranked red and blue team (TU3 825A5B20): two collections of challenge_team_logos,
                     // each a list of RefSpecs (class, key, 8 bytes) to the logos above
                     for(std::size_t team=0;team<2;++team)
@@ -4685,18 +4710,7 @@ private:
                                     if(item.size()<16)continue;
                                     std::uint64_t key=0;for(const auto byte:item.subspan(8,8))key=key<<8|byte;
                                     for(const auto& [name,asset]:retail_logos_)if(name==logo_db->name(key))unranked_logos_[team].push_back("teamlogo:"+asset);}
-                    std::size_t brands=0; // the opposing teams' brand logos (the team result screen)
-                    constexpr std::string_view kBrand="data/fe/cas/logos/logo_object_team_brand_logo_";
-                    for(const auto& entry:frontend.entries()){
-                        if(!entry.path.starts_with(kBrand)||!entry.path.ends_with("_mat.rx2"))continue;
-                        const std::string brand=entry.path.substr(kBrand.size(),entry.path.size()-kBrand.size()-8);
-                        const auto rx2_bytes=frontend.read(entry);
-                        const auto rx2=assets::parse_rx2(rx2_bytes,entry.path);
-                        auto decoded=assets::decode_rx2_ui_textures(rx2_bytes,entry.path);
-                        if(decoded.empty()||rx2.textures.empty())continue;
-                        fe_images["teamlogo:brand_"+brand]={static_cast<std::uint32_t>(pause_textures.size()),rx2.textures.front().width,rx2.textures.front().height};
-                        pause_textures.push_back(std::move(decoded.front()));++brands;}
-                    if(!retail_logos_.empty()){std::cout<<"TEAM_LOGOS "<<retail_logos_.size()<<" logos + "<<brands<<" brand logos from db.big + fedynamic.big (unranked teams: "<<unranked_logos_[0].size()<<" red, "<<unranked_logos_[1].size()<<" blue)\n";if(team_)team_->set_logos(retail_logos_);}}
+                    if(!retail_logos_.empty()){std::cout<<"TEAM_LOGOS "<<retail_logos_.size()<<" logos + "<<brand_count<<" brand logos from db.big + createacharacter.big (unranked teams: "<<unranked_logos_[0].size()<<" red, "<<unranked_logos_[1].size()<<" blue)\n";if(team_)team_->set_logos(retail_logos_);}}
             }catch(const std::exception& e){std::cout<<"TEAM_LOGOS not read from the game ("<<e.what()<<"): the converted list\n";retail_logos_.clear();}
             skate3::io::ifstream logos(retail_logos_.empty()?resolve_demo_asset("private/menu/teamlogos.txt"):std::filesystem::path{});
             const auto logo_dir=resolve_demo_asset("private/menu/teamlogos");
@@ -4866,88 +4880,7 @@ private:
                 custom.push_back(std::move(row));
             }
             append_group(custom,u"Custom Skaters:");
-            // ==== Skate 2 skaters ==== Skate 2's marquee roster from the player's Skate 2 data (skate2_data config /
-            // SKATE2_DATA env), read at run time from Skate 2's own marquee.big. Recipes carry the "s2:" prefix so
-            // freeplay_row_model() / marquee_character() route them to the Skate 2 builder (skate2_marquee_skater.hpp).
-            {
-                std::vector<assets::SpawnSkaterModel::Row> skate2_rows;
-                try {
-                    if(const auto s2_data=skate3::assets::find_skate2_data()) {
-                        const auto s2_chars=skate3::assets::Skate2Characters::open(*s2_data);
-                        if(s2_chars) if(const skate3::assets::Skate2Big* s2_marquee=s2_chars->big("marquee")) {
-                            static const std::string kPrefix="data\\content\\recipe\\marquee\\";
-                            for(const auto& entry : s2_marquee->entries_with_prefix(kPrefix)) {
-                                if(entry.size()<=kPrefix.size()+7)continue;
-                                if(entry.compare(entry.size()-7,7,".recipe")!=0)continue;
-                                std::string name=entry.substr(kPrefix.size(),entry.size()-kPrefix.size()-7);
-                                if(name.empty()||name.starts_with("z_"))continue; // props, not skaters
-                                // Skip prop variants: *_prop recipes and cuz_can (the prop Cuz)
-                                if(name.ends_with("_prop")||name=="cuz_can")continue;
-                                const std::string recipe="s2:"+name;
-                                if(roster_recipes.count(recipe))continue;
-                                roster_recipes.insert(recipe);
-                                assets::SpawnSkaterModel::Row row;row.recipe=recipe;row.regular_stance=true;
-                                // Display name: special cases first, then "tony_hawk" -> "Tony Hawk"
-                                std::string display;
-                                if(name=="security_03") display="Security Guard";
-                                else if(name.starts_with("ai_skater_")) {
-                                    display="AI Skater "+name.substr(10); // ai_skater_01 -> "AI Skater 01"
-                                } else {
-                                    display=name;bool cap=true;
-                                    for(char& c:display){if(c=='_'){c=' ';cap=true;}else if(cap){c=static_cast<char>(std::toupper(static_cast<unsigned char>(c)));cap=false;}}
-                                }
-                                row.name=text16(display);row.enabled=true;
-                                skate2_rows.push_back(std::move(row));
-                            }
-                        }
-                    }
-                } catch(const std::exception& e) { std::cout<<"FREEPLAY_ROSTER Skate 2 skaters unavailable: "<<e.what()<<'\n'; }
-                append_group(skate2_rows,u"Skate 2 Skaters:");
-            }
-            // ==== Skate 1 skaters ==== Skate 1's marquee roster from the player's Skate 1 data (skate1_data config /
-            // SKATE1_DATA env), read at run time from Skate 1's own marquee.big. Recipes carry the "s1:" prefix so
-            // freeplay_row_model() / marquee_character() route them to the Skate 1 builder (skate1_marquee_skater.hpp).
-            {
-                std::vector<assets::SpawnSkaterModel::Row> skate1_rows;
-                try {
-                    if(const auto s1_data=skate3::assets::find_skate1_data()) {
-                        const auto s1_chars=skate3::assets::Skate1Characters::open(*s1_data);
-                        if(s1_chars) if(const skate3::assets::Skate1Big* s1_marquee=s1_chars->big("marquee")) {
-                            static const std::string kPrefix="data/content/recipe/marquee/";
-                            static const char* kSkip[]={"hand","photographer_mike","tutorial_skater","a_hero_skater"};
-                            for(const auto& entry : s1_marquee->entries_with_prefix(kPrefix)) {
-                                if(entry.size()<=kPrefix.size()+7)continue;
-                                if(entry.compare(entry.size()-7,7,".recipe")!=0)continue;
-                                std::string name=entry.substr(kPrefix.size(),entry.size()-kPrefix.size()-7);
-                                if(name.empty())continue;
-                                bool skip=false;for(const char* s:kSkip)if(name==s){skip=true;break;}
-                                if(skip)continue;
-                                const std::string recipe="s1:"+name;
-                                if(roster_recipes.count(recipe))continue;
-                                roster_recipes.insert(recipe);
-                                assets::SpawnSkaterModel::Row row;row.recipe=recipe;row.regular_stance=true;
-                                // Display name: Ambient_Skater_01 -> "AI Skater 01", ip_eric -> "Eric", else prettified
-                                std::string display,lower_name=name;
-                                for(char& c:lower_name)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                                if(lower_name.starts_with("ambient_skater_")) display="AI Skater "+name.substr(15);
-                                else if(lower_name.starts_with("ip_")) {
-                                    display=name.substr(3);
-                                    // strip a trailing digit (ip_mike1 -> "Mike")
-                                    if(!display.empty()&&std::isdigit(static_cast<unsigned char>(display.back())))display.pop_back();
-                                    bool cap=true;
-                                    for(char& c:display){if(c=='_'){c=' ';cap=true;}else if(cap){c=static_cast<char>(std::toupper(static_cast<unsigned char>(c)));cap=false;}}
-                                } else {
-                                    display=name;bool cap=true;
-                                    for(char& c:display){if(c=='_'){c=' ';cap=true;}else if(cap){c=static_cast<char>(std::toupper(static_cast<unsigned char>(c)));cap=false;}}
-                                }
-                                row.name=text16(display);row.enabled=true;
-                                skate1_rows.push_back(std::move(row));
-                            }
-                        }
-                    }
-                } catch(const std::exception& e) { std::cout<<"FREEPLAY_ROSTER Skate 1 skaters unavailable: "<<e.what()<<'\n'; }
-                append_group(skate1_rows,u"Skate 1 Skaters:");
-            }
+            add_foreign_pros(spawn_model.rows); // ==== Skate 1 / 2 pros ====
             if(!roster.is_open())std::cerr<<"FREEPLAY_ROSTER original inputs missing; only player available (export_freeplay_roster.py)\n";
             spawn_model.highlight=1; // 'The Legend'
             if(spawn_model.rows.size()>1){
@@ -7053,6 +6986,7 @@ private:
             };
             group("pro_skaters",true,"ID_CIC_PRO_SKATERS",u"Pro Skaters:");
             group("ip",false,"ID_CIC_IP_SKATERS",u"Other Skaters:");
+            add_foreign_pros(m.rows); // ==== Skate 1 / 2 pros ====
         }
         for(auto& r:m.rows)r.spawned=!r.header&&std::find(called_.begin(),called_.end(),r.recipe)!=called_.end();
         // the first selectable row (OnEnter 8264D958 resets the highlight), or the row the set was opened on

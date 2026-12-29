@@ -1733,16 +1733,6 @@ void spectate_cycle() {
     check(next_watch({10}, 10) == 10 && next_watch({10}, 0) == 10, "one player: stay on them");
     check(next_watch({}, 0) == 0 && next_watch({}, 10) == 0, "nobody to watch");
     check(next_watch(three, 25) == 30 && next_watch(three, 40) == 10, "the watched player gone: the next one");
-    skate3::online::SpectateCombo combo;
-    check(!combo.update(true, false, true) && !combo.held, "LB alone");
-    check(combo.update(true, true, true) && combo.held, "LB + B presses");
-    check(!combo.update(true, true, true) && combo.held, "once a press");
-    check(!combo.update(false, true, false) && combo.held, "LB let go first: the B is still the combo's");
-    check(!combo.update(false, false, true) && !combo.held, "B let go");
-    check(!combo.update(false, true, true) && !combo.held, "B alone is the game's");
-    check(!combo.update(true, true, true) && !combo.held, "LB after B is not the combo");
-    combo.update(true, false, true);
-    check(!combo.update(true, true, false) && !combo.held, "not allowed: B passes");
 }
 
 } // namespace

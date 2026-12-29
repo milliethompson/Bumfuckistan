@@ -53,6 +53,8 @@ std::optional<std::array<float, 3>> hex_colour(std::string_view name); // "#RRGG
 std::string hex_colour_name(const std::array<float, 3>& rgb);          // 0..1 RGB -> "#RRGGBB"
 std::array<float, 3> seen_colour(const std::array<float, 3>& tint);    // a character program's tint as it is seen (its root), and
 std::array<float, 3> tint_colour(const std::array<float, 3>& seen);    // back: what a picked colour is as a tint
+std::array<float, 3> clothing_tint(const std::array<float, 3>& picked); // a picked colour's tint on clothing with a colour mask, up to the
+std::array<float, 3> picked_clothing_tint(const std::array<float, 3>& tint); // game's own white (2.5), and back
 constexpr int shoes_colour_slot = 13;                                  // HOST: the shoes' colour
 // ==== every item recolourable ==== (HOST, user 2026-11-28: "make retail shi recolorable too so like EVERY item be recolorable")
 // the other shop items' colours: no zone, no presets, kept in the readable record only (the profile save has 13 slots)

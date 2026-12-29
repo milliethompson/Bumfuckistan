@@ -198,7 +198,7 @@ def test_every_setting_is_in_one_category(qtbot, tmp_path: Path) -> None:
     """User, 2026-12-25: "settings is too cluttered ... it should be categorized": one short category at a time, none left out, also a
     key this launcher does not know yet."""
     from PyQt5.QtWidgets import QLabel
-    from backend.hotkeys import HOTKEYS
+    from backend.hotkeys import DEFAULTS
     from gui.game_settings_panel import CATEGORIES, GameSettingsPanel, _shown
     keys = [key for _, keys in CATEGORIES for key in keys]
     assert len(keys) == len(set(keys))
@@ -213,7 +213,7 @@ def test_every_setting_is_in_one_category(qtbot, tmp_path: Path) -> None:
         seen += [label.toolTip() for label in panel.findChildren(QLabel) if label.objectName() == "settingName" and label.isVisibleTo(panel)
                  and not label.toolTip().endswith(".png")]  # fork: the Billboards category's file pickers are not config.ini keys
     wanted = [s.key for section in panel.settings.sections if not section.developer for s in section.settings if _shown(s)]
-    assert seen.count("hotkeys") == len(HOTKEYS) + 1  # (one key of the file, a row a hotkey and Reset)
+    assert seen.count("hotkeys") == len(DEFAULTS) + 1  # (one key of the file, a row a hotkey and Reset)
     assert sorted([key for key in seen if key != "hotkeys"] + ["hotkeys"]) == sorted(wanted) and "brand_new" in seen
 
 

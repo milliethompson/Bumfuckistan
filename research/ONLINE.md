@@ -1089,7 +1089,7 @@ was wired to ChallengeFades slot 0 (a graph's OutOfBoundsTime effect). Hidden ru
 Spot Battle, GIRL, Piers of S.K.A.T.E.; in S.K.A.T.E. leaving the spot is the graph's own failure, "Left spot volume and not
 tricking"). The thing the user described is another system: **Sk8::Challenge::InvisibleBoundaryManager** (Skate 2's executable
 as the Skate 2 port follows it, `crates/skate2-core/src/challenge/invisible_boundary.rs`). Every online game has a polygon in
-`data/boundary/<challenge or free skate location>.xml` (miscload.big; Skate 3's holds 822, every `*_ol` / `ots_*` / `hom_*` /
+`data/boundary/<challenge or free skate location>.xml` (miscload.big; Skate 3's holds 561, every `*_ol` / `ots_*` / `hom_*` /
 `1up_*` / `skate_*` / `freeskate_*` place and Skate 2's: `<Boundary><Point>x, z</Point>...`). Update posts
 cMsgOutOfBoundaryAmount (the teleport static's noise pass, research/SESSION_MARKER.md) within 13 m of an edge, 0.1 there to 0.5 at
 5 m and outside; the network game's collision constraint sends a skater that is outside back to a breadcrumb, and breadcrumbs are
@@ -1106,6 +1106,70 @@ until the skater is inside again. Test aid `SKATE3_ONLINE_TEST_OOB=<round tick>[
 inside): the static at 0.5; bnd4, put 20 m outside the corner (204, -795): the next tick "outside ots_univ_10_ol ... back to the
 last breadcrumb", the deck at the start (343.5, -729.1), the turn ended as a respawn. Online free skate is held to its location's
 area too (freeskate_university_central.xml etc.), as in Skate 2; not run.
+
+### Edges on every competition map (2026-12-29, branch `claude/comp-map-boundaries-02ff1b`)
+
+User, 2026-12-28: "need to do online fuzzing boundries on all comp maps", "add it to party play"; 2026-12-29: "i dont want you to make
+boundries for maps that dont have them". So: every online place gets the edge the original games have for it, and none is made up or
+borrowed from another kind of event there.
+
+The whole table, a line a place (edge before, file now, points, metres from the edge to the nearest start and scoring corner):
+`research/ONLINE_EDGES.csv`. In short:
+
+| Places | Total | Edge before | Edge now | None, on purpose |
+|---|---|---|---|---|
+| Skate 3 games, DLC and (Manual) rows too | 135 | 131 | 133 | 2 |
+| Skate 2 games | 106 | 81 | 81 | 25, all in Skate 2's DLC worlds |
+| Skate 2 free skates | 22 | 17, one of them wrong | 17 | 5, the same worlds |
+| Skate 1 games | 35 | 0 | 35 | |
+| Other free skates | 66 | 22 | 41 | 15 whole maps ("All of ..."), 10 below |
+
+**What was missing.** The game looked for a file with the port's own name of the place.
+- Skate 1's games and San Van's free skates have other names here than their files (`skate1_mp_fp_u1_ownspot01` is `ol_fp_u1_ownspot01`,
+  `skate1_free_z_xgames` is `freeskate_financial_xgames`). Skate 3's miscload.big has all of Skate 1's own 92 files, unchanged.
+- A `~manual` row now has its game's edge, and Black Box Park's 1-Up its own under the file's name `1up_bbx_01`.
+- `freeskate_downtown_west` is in both games: New San Vanelona was given Skate 3's Downtown polygon. Skate 2's own file goes first there.
+The rules are `file_names` and `area_of` in `tools/deck_viewer/online_boundary_files.hpp`.
+
+**None, because no game has one:** Skate 2's five DLC worlds; Zen Plaza, Back Lot and Downtown Night Park; the free skates of Skate 3's
+Maloof park (`freeskate_dlc_maloof`); San Van's DIY park, Monument and Urban Res Top (where another event has an edge nearby, it is not lent);
+`domination_test_01` and `vert_skp5_01`, two leftovers. Custom maps and Smokey's challenges have none either.
+
+**Party Play** (HOST; Skate 2's edge is for online games only). The same edge, on by default: Better Party Play > "Play Area Edge". A round's
+own start can lie outside its edge (`1up_sksc_01`, 10 and 13 m): put there by a teleport, a player gets no static and is not sent back until
+he has been inside (`online_bounds_wait`).
+
+**A round's own spots.** `hom_indu_02_ol` and its career twin both have a `hom_indu_02_startlocator_01`, and the first one read won: the
+round started at the twin's, 93 m outside its own edge. A round now takes its own group's spots first (`prefer_group_locations`, online and
+Party Play).
+
+**Odd in the games' own data, left alone.** Starts under 13 m from the edge, so in the static at once: `race_indu_01` 7 m,
+`ol_hom_12_ur_09_minimega` 9 m, `1up_artg_01` 11 m, `ol_hom_17_svm03_underbridge`, `ol_hom_22_svm05_funpark` and `r_1_2_fabio_mem2_ol` 12 m.
+In 14 Spot Battles a corner of the scoring box is outside the edge. `ots_dwtn_01_ol`'s `StartLocation` names the next battle's spot; no turn
+game reads that field.
+
+**Between versions (V.0.5.4 and older with this one).** Nothing about the edge is sent and no rule of a round reads it: each game holds and
+scores its own skater, and a send-back reaches the others as the teleport it already was. The places, their keys and the protocol are the same.
+- Skate 1 games, San Van's free skates, (Manual) rows, Black Box Park's 1-Up: the older game has no edge there. Its player can ride out and is
+  seen out there; a player with this version gets the static and is sent back. Which tricks count is the scripts' and scoring boxes' as before.
+- New San Vanelona's Downtown West: the older game holds Skate 3's polygon, which its player is outside of all the time (static, and after two
+  send-backs left alone). This version's player has the right one.
+- `hom_indu_02_ol`: the older game starts its own player at the wrong spot, this one at the right spot. Each game places only its own.
+- Spawn on Player (LB + X) on somebody past this game's edge (an older version there, or Free Roam) is refused, "<name> is outside the play
+  area": the edge would send him straight back.
+- Demos: V.0.5.4 skips the new notes (`bounds_wait`, `sent_back`) and knows the edge of a Party Play run by its `bounds` note. It has no edge
+  for a run at a place it has no file name for, so such a run plays differently there once the edge sent the rider back. The other way round, a
+  demo an older game recorded in New San Vanelona's Downtown West had the wrong edge: this version plays it with the right one, so its two
+  send-backs at the arrival are missing (not handled).
+
+**In a demo:** `bounds`, `bounds_wait` and `sent_back` (research/DEMO_FILES.md).
+
+**The check:** `skate3_online_edges_tests <game data folder>` (ctest `online_edges`, and `online_edges_retail` with the game data), not rendered, about 20 s. Every place above is
+in it; one that loses its edge, or gets one it should not have, fails. For each edge: rides at 3, 14 and 60 m/s from the start over seven
+points of every side, both corners among them. The static has to be on before the edge, the first tick outside has to be seen, and forty
+send-backs in a row have to end 13 m or more inside, with no static.
+Test aids for a hidden game (`--menu-input`): `cross=<n>` puts the skater 20 m inside the edge, facing out, at one of the places where open
+ground runs over it; `put=x;y;z`; `where`; `freeroam=on|off`.
 
 ### Tricks flown out of the play area (2026-12-22)
 
@@ -1204,6 +1268,8 @@ look, which a Skate 2 game cannot read ("Other players' skaters" above). Now the
 - **This port's look rides along.** A Skate 2 game drops user-generated stamps before use (`shared()`), so the 'S' '3' look
   goes in as one: path `S3LOOK1:` + base64, user-generated flag set. `decode_look` takes it back out (format Skate 3), so this
   port's players still see the exact skater (pros, cloth, every tint). A catalog without it is a Skate 2 player's, as before.
+- **A pro of Skate 1 or Skate 2** goes by name as a Skate 3 pro does (`s2_mike_carroll`, SKATE1_SKATE2_PROS.md). A game without that
+  game's files shows Skate 3's version of him or the default skater, an older game the default skater.
 - **A pro** (Skate 3's marquee.big files, which no Skate 2 game mounts) keeps this port's look alone: Skate 2 players see their
   default skater.
 - **CHECKED** (scratchpad `syph/cmp_looks.py`): the default skater's bytes (test aid `SKATE3_ONLINE_LOOK_DUMP=<file>`) against
@@ -1935,16 +2001,11 @@ Also since the merge:
   (collisions 683 + 763), pop + L4, Class_Flips per trick part, inverted catches 1163 / 1159, Treatments.abk samples 17 / 16
   (Skate 2's pre-land whoosh), the flick-out scrape 97, catches 1115 / 1112, the wheel hit, L4 land.
 
-## The switch-over build: 0.3.9 and 0.3.8 servers (2026-12-24)
+## The switch-over build: 0.3.9 and 0.3.8 servers (2026-12-24, removed 2026-12-29)
 
-One build for the time around the official server's update, as 02b932cc was for 0.3.7 -> 0.3.8. Both releases speak protocol 20, so only the build
-secret differs: a server refuses the other release's with `refuse::BUILD`, and `run_client` then connects once more with 0.3.8's
-(`fallback_build`, `ClientEvent::fallback` on the sign-in). The section below rests on "0.3.8 and 0.3.9 builds never share a server"; this build
-breaks that, so on a 0.3.8 server the session swaps two things (`Session::old_server`):
-- its challenge list, before it tells the server its content: `challenges_before_039`, v.0.5.1's keys for the revert spots, the Hall of
-  Meat battles and the Death Races;
-- its chat letters: none past ASCII (a 0.3.8 server drops the connection that sends one).
-Proposals and Custom Physics need nothing: a server without them never says their option. Remove it all with 0.3.8.
+Playtests 373976 (V.0.5.3) and 951463 joined both: refused with `refuse::BUILD`, the client connected once more with 0.3.8's build secret and used
+v.0.5.1's challenge keys and plain chat letters there. The official server runs 0.3.9, so it is gone (commit "Online: only 0.3.9 servers"; its parent has
+the whole thing, for the next release's switch-over).
 
 ## Revert maps, Hall of Meat battles and Death Races shared with the Skate 2 port (2026-12-23, release 0.3.9)
 
@@ -3334,7 +3395,7 @@ the spot's marker takes the owner's colour (`Map` / `VisualIndicators` calls, re
 **Results.** `Online.OnlineChallengeComplete(rows, teams)` gives both tables; `result_screen` builds the movie's from them. The place comes from the first number
 alone (825BCE90): players level on it share a place. HOST: TU3's script marks the scores that do not count by player number, so its mark lands on another
 row when the teams' players alternate; here it is on the player's. The team logo is TU3's (825A5B20): class `challenge_team_logos`, eight for each colour, by the session's
-number.
+number; the picture is the logo's own cut-out texture (CAREER_STORY.md 32).
 
 **As TU3 has it, though it looks odd.** A tied Spot Battle or Hall of Meat says "Red Team Wins!", then the result screen says DRAW: the scripts' `challenge_finished`
 takes team 1 unless team 2 ranks first, and a tie ranks both second. With teams on, a race's standings have no times (the movie's own rule). The assignment
