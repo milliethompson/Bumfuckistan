@@ -90,6 +90,14 @@ bool stamp_zone_text(const std::string& t) { return t.size() == 1 && t[0] >= '0'
 
 const char* slot_name(int slot) { return slot >= 0 && slot < slot_count ? kSlotNames[static_cast<std::size_t>(slot)] : "?"; }
 std::string extra_slot_name(int slot, std::size_t k) { return std::string(slot_name(slot)) + "_" + std::to_string(k); } // ==== multi-select ==== (HOST)
+bool is_slot_name(std::string_view name) {
+    for (int slot = 0; slot < slot_count; ++slot) {
+        if (name == slot_name(slot)) return true;
+        if (multi_slot(slot) && name.starts_with(slot_name(slot)))
+            for (std::size_t k = 1; k < 64; ++k) if (name == extra_slot_name(slot, k)) return true;
+    }
+    return false;
+}
 std::vector<int> Record::worn(int slot) const {
     std::vector<int> out;
     if (installed[static_cast<std::size_t>(slot)] >= 0) {
@@ -904,7 +912,8 @@ const std::array<MenuDef, CasSession::FeState::menu_count> kMenus{{
     {"Mouth", "ID_CAC_MOUTH_TITLE", 3, 2, 2, 0, {90, 92, 93, 96}},
     {"Chin", "ID_CAC_CHIN_TITLE", 3, 2, 2, 0, {94, 96}},
     {"Presets", "ID_CAC_PRESETS_TITLE", 3, 2, 2, 0, {95}},
-    {"WearStyles", "ID_CAC_WEAR_STYLES_TITLE", 3, 1, 2, 0, {98, 99}},
+    // retail B type 0: A on its rows leaves it. ==== item textures ==== (HOST) B Back: A on Custom Texture opens the pictures, and a prop has no other row
+    {"WearStyles", "ID_CAC_WEAR_STYLES_TITLE", 3, 1, 2, 2, {98, 99}},
     {"Filters", "ID_CAC_FILTERS_TITLE", 0, 1, 1, 2, {}},
     {"BrandFilters", "ID_CAC_BRAND_FILTERS_TITLE", 0, 1, 1, 2, {}},
     {"ShirtGraphicLocation", "ID_CAC_SHIRT_GRAPHIC_LOCATION", 0, 1, 1, 0, {111, 112, 113, 114}},
@@ -919,7 +928,7 @@ const std::array<MenuDef, CasSession::FeState::menu_count> kMenus{{
     // ==== face / hand tattoos ==== (HOST) the places, then the body tattoos' categories and list, then an adjust screen of their own
     {"TattooFaceRegions", "#Face Tattoo", 0, 2, 1, 2, {138, 139, 140, 141, 142}},
     {"TattooHandRegions", "#Hand Tattoo", 0, 2, 1, 2, {143, 144, 145, 146}},
-    {"TattooInkAdjust", "ID_CAC_GRAPHIC_ADJUST", 5, 2, 2, 2, {}}, // (B Back, not Change Graphic: the tattoo stays on, the next pick is another)
+    {"TattooInkAdjust", "ID_CAC_GRAPHIC_ADJUST", 5, 2, 2, 3, {}},
 }};
 enum MenuId : int {
     m_shops, m_slappys, m_accessories, m_skateboards, m_tattoo_upper, m_tattoo_lower, m_tattoo_categories, m_tattoo_upper_adjust,
@@ -2784,7 +2793,7 @@ std::string record_profile_text(const PartDb& parts, const AttribDb& attrib, con
     // ==== full characters ==== (HOST) the picked character: CasLiveSkater builds the skater from its glb (the board from the parts above)
     if (!r.character.empty()) out << "character\t" << r.character << '\n';
     out << "male\t" << (r.male ? 1 : 0) << "\ncorrected\n"; // tools/cas/cas_build.py builds these parts as they are
-    return out.str();
+    return without_hidden_logos(out.str());
 }
 } // namespace
 std::vector<cac::Colour> CasSession::colours_for_zone(int colour_slot) const {
@@ -3007,6 +3016,7 @@ void CreateSkaterScreen::local_graphic_imported(std::string_view reference) {
     ++imported_logo_count_;
     last_imported_logo_ = reference.substr(local_cas_graphic_prefix.size());
     if (const int item = texture_target(); item >= 0) { // ==== item textures ====
+        if (textured_part_ < 0) s_.fe.before_placing = s_.record; // ==== cancel placing ==== (several files dropped at once: before the first)
         if (add_item_texture(item, reference)) textured_part_ = item;
     }
     // ==== tattoos ==== (HOST, user 2026-12-03: "while on tattoo editor ... drag a png in and it then be a tattoo you can use that shows up
@@ -3035,13 +3045,13 @@ bool CreateSkaterScreen::for_item_texture() const {
     return under == m_wear_styles || under == m_hair || under == m_part_thumbs;
 }
 int CreateSkaterScreen::texture_row() const {
-    if (current_part_ < 0) return 0;
+    if (current_part_ < 0 || !local_cas_graphics_enabled()) return 0;
     auto list = parse_item_textures(s_.record.colours[item_texture_slot]);
-    return item_texture(s_.parts, list, current_part_) != list.end() ? 134 : local_cas_graphics_enabled() ? 133 : 0;
+    return item_texture(s_.parts, list, current_part_) != list.end() ? 134 : 133;
 }
 void CreateSkaterScreen::add_texture_rows(std::vector<int>& options) const {
     const int row = texture_row();
-    if (row == 134 && local_cas_graphics_enabled()) options.push_back(135);
+    if (row == 134) options.push_back(135);
     if (row) options.push_back(row);
     for (const int spare : {119, 98}) if (options.size() > 9) std::erase(options, spare); // (nine rows fit: the Colour Code goes first, as Brow's)
 }
@@ -3164,7 +3174,7 @@ void CreateSkaterScreen::update_logo_footer() {
     }
     if (!panel) return;
     const auto& m = kMenus[tattoo ? m_tattoo_thumbs : multi || filter ? m_part_thumbs : placing ? m_texture_adjust : m_custom_logos];
-    const char* b_text = m.b_type == 1 ? "ID_CAC_EXIT" : m.b_type == 2 ? "ID_COMMON_BACK" : m.b_type == 3 ? "ID_CAC_CHANGE_GRAPHIC" : "#";
+    const char* b_text = m.b_type == 1 ? "ID_CAC_EXIT" : m.b_type == 2 ? "ID_COMMON_BACK" : m.b_type == 3 ? "ID_COMMON_CANCEL" : "#";
     const char* a_text = multi || tattoo || top() == m_custom_logos ? "#Toggle" : m.a_text == 1 ? "ID_COMMON_SELECT" : m.a_text == 2 ? "ID_COMMON_ACCEPT" : "#";
     const auto item = [&](const char* button, std::string text) {
         const AptValue args[] = {AptValue::of(button), AptValue::of(std::move(text))};
@@ -3222,6 +3232,9 @@ void CreateSkaterScreen::pop() {
     if (from != m_shirt_adjust && from != m_board_adjust && from != m_hat_adjust && from != m_tattoo_upper_adjust && from != m_tattoo_lower_adjust &&
         from != m_ink_adjust && from != m_brand_graphics && from != m_team_graphics && from != m_custom_logos && from != m_tattoo_thumbs && from != m_grip_adjust)
         s_.body_key = kStanding;
+    if (from == m_wear_styles && top() == m_part_thumbs) // the list's own camera and body are given back (the ring list raises the hand)
+        for (const auto& option : kOptions)
+            if (option.filter == part_filter_ && option.sub == m_part_thumbs) { s_.camera_key = option.camera_key; s_.body_key = option.body_key; }
     set_screen_state(top());
 }
 void CreateSkaterScreen::changed(bool appearance, bool swap) { // revision: the built skater differs
@@ -5066,14 +5079,8 @@ void CreateSkaterScreen::select(int index) { // OnMenuSelect 0x825FE3C0
     case m_eyes: case m_brow: case m_nose: case m_jaw: case m_mouth: case m_chin: pop_to(m_face_mod); return;
     case m_griptape: pop(); return; // ==== griptape ====
     case m_wear_styles: // ==== multi-select ==== (HOST) Edit Clothing opened from a ring / necklace list goes back to it
-        if (current_part_ >= 0 && multi_slot(s_.parts.parts[static_cast<std::size_t>(current_part_)].slot) && stack_.size() >= 2 && stack_[stack_.size() - 2] == m_part_thumbs) {
-            pop();
-            // pop stands the skater up; the list's own camera and body (the ring list raises the hand) are given back
-            const int sl = s_.parts.parts[static_cast<std::size_t>(current_part_)].slot;
-            const int want = sl == accessory ? f_accessories : sl == equipment ? f_props : sl == wrist_item ? f_wrist : f_jewellery;
-            for (const auto& option : kOptions)
-                if (option.filter == want && option.sub == m_part_thumbs) { s_.camera_key = option.camera_key; s_.body_key = option.body_key; }
-        } else pop_to(m_slappys);
+        if (current_part_ >= 0 && multi_slot(s_.parts.parts[static_cast<std::size_t>(current_part_)].slot) && stack_.size() >= 2 && stack_[stack_.size() - 2] == m_part_thumbs) pop();
+        else pop_to(m_slappys);
         return;
     default: return;
     }
@@ -5129,6 +5136,7 @@ bool CreateSkaterScreen::graphic_on(const Graphic& g) const {
     return (zone == 0 || zone == 3 || zone == 4) && stamp_on(g.path);
 }
 void CreateSkaterScreen::adjust_graphic(int index) {
+    s_.fe.before_placing = s_.record; // ==== cancel placing ====
     const auto picked = graphic_entry(index);
     if (for_item_texture()) {
         if (add_item_texture(current_part_, picked.path)) push(m_texture_adjust);
@@ -5218,6 +5226,7 @@ void CreateSkaterScreen::toggle_stamp(const std::string& path, const std::string
 void CreateSkaterScreen::adjust_tattoo(int index) {
     const int p = index >= 0 && static_cast<std::size_t>(index) < stamps_.size() ? stamps_[static_cast<std::size_t>(index)] : -1;
     if (p == kRemove || !tattoo_worn(p)) return;
+    s_.fe.before_placing = s_.record; // ==== cancel placing ====
     adjust_worn_stamp(tattoo_path(s_.parts, p, local_tattoo(p)));
 }
 void CreateSkaterScreen::adjust_worn_stamp(const std::string& path) {
@@ -5305,12 +5314,12 @@ void CreateSkaterScreen::texture_adjust_input(FeInput in) {
         }
     }
     texture_edit_.reset();
-    if (auto text = item_textures_text(list); held || text != kept) { kept = std::move(text); changed(); }
+    auto text = in == FeInput::back ? s_.fe.before_placing.colours[item_texture_slot] : item_textures_text(list); // ==== cancel placing ====
+    if (held || text != kept) { kept = std::move(text); changed(); }
     if (in != FeInput::select && in != FeInput::back) return;
     texture_placed_.reset();
     stack_.pop_back(); // (the list again, for the next one)
-    if (in == FeInput::back && top() != m_custom_logos) push(m_custom_logos); // (a picture dropped on the item)
-    else set_screen_state(top());
+    set_screen_state(top());
 }
 void CreateSkaterScreen::leave_griptape() {
     s_.camera_key = kStanding;
@@ -5318,6 +5327,7 @@ void CreateSkaterScreen::leave_griptape() {
     s_.camera_pan = 0.f;
 }
 void CreateSkaterScreen::select_thumbnail(int index) { // CAC_OnThumbnailSelect 0x825FD9F0
+    s_.fe.before_placing = s_.record; // ==== cancel placing ====
     if (top() == m_tattoo_thumbs) { select_tattoo(index); return; } // ==== tattoos ==== (HOST) several at once
     if (top() == m_characters) { // ==== full characters ==== (HOST) A wears the character (None: the record's own look again), then back
         const auto& list = s_.fe.characters;
@@ -5687,7 +5697,7 @@ bool CreateSkaterScreen::on_input(FeInput in) { // ReceiveInput 0x825FC7E8
         if (in == FeInput::legend) { toggle_logo_scaling(); set_screen_state(menu); return false; }
     }
     if (menu == m_tattoo_thumbs && in == FeInput::option) { adjust_tattoo(menus_[static_cast<std::size_t>(menu)].current); return false; } // ==== tattoos ====
-    if (menu == m_grip_adjust && (in == FeInput::select || in == FeInput::back || in == FeInput::legend)) { // ==== griptape ==== A keeps it, B Change Graphic, Y Reset
+    if (menu == m_grip_adjust && (in == FeInput::select || in == FeInput::back || in == FeInput::legend)) { // ==== griptape ==== A keeps it, B Cancel, Y Reset
         auto g = grip_edit_;
         if (const auto list = parse_grip_graphics(s_.record.colours[grip_graphic_slot]); !g && !list.empty()) g = list.back();
         grip_edit_.reset();
@@ -5695,7 +5705,8 @@ bool CreateSkaterScreen::on_input(FeInput in) { // ReceiveInput 0x825FC7E8
         if (g && in == FeInput::legend) g->placement = GripGraphic::start;
         const bool held = std::exchange(s_.fe.grip_still, false); // ==== moving grip ==== plays again at once
         grip_still_ticks_ = 0;
-        if (g) place_grip_graphic(*g);
+        if (in == FeInput::back) keep_grip_graphics(parse_grip_graphics(s_.fe.before_placing.colours[grip_graphic_slot])); // ==== cancel placing ====
+        else if (g) place_grip_graphic(*g);
         if (held) changed();
         if (in != FeInput::legend) back(); // the list again, for the next one
         return false;
@@ -5716,6 +5727,14 @@ bool CreateSkaterScreen::on_input(FeInput in) { // ReceiveInput 0x825FC7E8
                 dress_again();
             } else pop_to(m_slappys);
             return false;
+        }
+        if (in == FeInput::back) { // ==== cancel placing ==== the graphics and tattoos alone: X may have changed the clothes meanwhile
+            const auto& was = s_.fe.before_placing;
+            s_.record.stamps = was.stamps;
+            s_.record.locations = was.locations;
+            s_.record.placements = was.placements;
+            s_.record.tattoos = was.tattoos;
+            changed();
         }
         if (in == FeInput::legend) { default_placement(zone); return false; } // key 4 (Y, "Reset"): the table default
         if (in == FeInput::option) { if (zone == 1) toggle_shirt(); else if (zone == 2) toggle_pants(); else if (tattoo) toggle_ink_clothes(); return false; } // key 5 (X)
@@ -5999,7 +6018,8 @@ std::optional<AptValue> CreateSkaterScreen::native(std::string_view object, std:
     }
     if (method == "CAC_GetButtonHelpTextB") {
         logo_buttons_stale_ = true; // the movie's UpdateButtonHelp is rebuilding the panel strip (A / B only)
-        static constexpr std::array<const char*, 4> k{"#", "ID_CAC_EXIT", "ID_COMMON_BACK", "ID_CAC_CHANGE_GRAPHIC"};
+        // ==== cancel placing ==== (HOST) retail's 3 is ID_CAC_CHANGE_GRAPHIC: the graphic stayed on until another was picked
+        static constexpr std::array<const char*, 4> k{"#", "ID_CAC_EXIT", "ID_COMMON_BACK", "ID_COMMON_CANCEL"};
         return AptValue::of(k[static_cast<std::size_t>(std::clamp(kMenus[menu].b_type, 0, 3))]);
     }
     if (method == "OnMenuHilight") { // 0x825FEDB8

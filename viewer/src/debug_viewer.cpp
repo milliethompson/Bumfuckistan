@@ -2897,9 +2897,15 @@ struct DebugViewer::Impl {
             for (const auto& m : swap.model.materials)
                 if (m.name.starts_with("Retail_Skate")) return false;
         }
-        const auto map_materials = static_cast<std::uint32_t>(live_map->materials.size());
-        for (auto& swap : swaps) {
+        // one whose maps do not go on its model leaves its instance as it is; nothing has changed yet
+        std::vector<DebugViewer::ActorSwap> ready;
+        for (auto& swap : swaps) try {
             if (!swap.maps.empty()) assets::attach_material_maps(swap.model, swap.maps);
+            ready.push_back(std::move(swap));
+        } catch (const std::exception& e) { std::cout << "Extra actor " << swap.instance << " keeps its look: " << e.what() << '\n'; }
+        if (ready.empty()) return false;
+        const auto map_materials = static_cast<std::uint32_t>(live_map->materials.size());
+        for (auto& swap : ready) {
             const std::uint32_t kept_slot = swap.keep_look ? extra_actors[swap.instance].slot : 0u; // (==== PB Leaderboard ==== the ghost stays see-through)
             ExtraBundleSource source;
             source.materials = swap.model.materials;
@@ -4448,21 +4454,23 @@ struct DebugViewer::Impl {
                   << v[14][1] << "), FxMatrix R_A (" << v[7][0] << ", " << v[7][1] << ", " << v[7][2] << ", " << v[7][3] << ") [retail]\n";
     }
 
+    void toggle_frame_cap() {
+        if (options.max_frame_rate > 0.f) {
+            frame_cap_on = !frame_cap_on;
+            pace_deadline = {};
+            std::cout << "FRAME_CAP " << (frame_cap_on ? "on " : "off (uncapped)") << (frame_cap_on ? std::to_string(static_cast<int>(options.max_frame_rate)) + " fps" : "") << '\n';
+        } else std::cout << "FRAME_CAP none set (start with --max-frame-rate N)\n";
+    }
+
     void handle_viewer_keys() {
         Win32Window& w = *window;
-        if (w.key_pressed(VK_F3)) {
-            if (options.max_frame_rate > 0.f) {
-                frame_cap_on = !frame_cap_on;
-                pace_deadline = {};
-                std::cout << "FRAME_CAP " << (frame_cap_on ? "on " : "off (uncapped)") << (frame_cap_on ? std::to_string(static_cast<int>(options.max_frame_rate)) + " fps" : "") << '\n';
-            } else std::cout << "FRAME_CAP none set (start with --max-frame-rate N)\n";
-        }
-        if (!options.debug_controls) { // the game: F3 above, F1 (console window) and Alt+Enter (Win32Window) are its only keys
+        if (!options.debug_controls) { // the game: F1 (console window) and Alt+Enter (Win32Window) are the viewer's only keys
             if (w.key_pressed(VK_F1)) toggle_console_window();
             return;
         }
         if (w.key_pressed(VK_ESCAPE)) w.close();
         if (w.key_pressed(VK_F1)) print_controls();
+        if (w.key_pressed(VK_F3)) toggle_frame_cap();
         for (int k = 0; k < 6; ++k)
             if (w.key_pressed('1' + k)) params.colour = static_cast<ColourMode>(k);
         if (w.key_pressed('Z')) params.wire = static_cast<WireMode>((static_cast<int>(params.wire) + 1) % 3);
@@ -5427,7 +5435,7 @@ struct DebugViewer::Impl {
             q.bloom.medium = params.bloom.medium * host_bloom_medium;
             q.bloom.fine = params.bloom.fine * host_bloom_fine;
         }
-        // HOST diagnostic (hidden test runs): SKATE3_MAP_BEND=<shape>,<amount>,<direction>,<start>,<size>,<spikes> bends every frame round the skater.
+        // HOST diagnostic (hidden test runs): SKATE3_MAP_BEND=<shape>,<amount>,<direction>,<start>,<size>,<scroll> bends every frame round the skater.
         // Several of them (';' between) with SKATE3_MAP_BEND_SHOTS=<folder>: from the map's frame 600 on, 30 frames each, its picture in <folder>/<k>.png
         static const std::vector<render::MapBendSettings> forced_bends = [] {
             std::vector<render::MapBendSettings> out;
@@ -5435,7 +5443,7 @@ struct DebugViewer::Impl {
             if (_dupenv_s(&v, &n, "SKATE3_MAP_BEND") == 0 && v) {
                 std::istringstream list(v);
                 for (std::string one; std::getline(list, one, ';');)
-                    if (render::MapBendSettings b; sscanf_s(one.c_str(), "%d,%f,%f,%f,%f,%f", &b.shape, &b.amount, &b.direction, &b.start, &b.size, &b.spikes) >= 2) out.push_back(b);
+                    if (render::MapBendSettings b; sscanf_s(one.c_str(), "%d,%f,%f,%f,%f,%f", &b.shape, &b.amount, &b.direction, &b.start, &b.size, &b.scroll) >= 2) out.push_back(b);
             }
             std::free(v);
             return out;
@@ -6288,6 +6296,7 @@ void DebugViewer::set_max_frame_rate(float fps) {
     impl_->pace_deadline = {};
 }
 float DebugViewer::max_frame_rate() const { return impl_->options.max_frame_rate; }
+void DebugViewer::toggle_frame_cap() { impl_->toggle_frame_cap(); }
 void DebugViewer::set_vsync(bool on) { // ==== vsync switch ====
     impl_->options.vsync = on;
     if (impl_->renderer) impl_->renderer->set_vsync(on);

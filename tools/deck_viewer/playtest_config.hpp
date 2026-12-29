@@ -183,6 +183,7 @@ struct Config {
     std::optional<bool> fps_counter;
     std::optional<bool> advanced_replay_editor; // ==== replay studio ==== replay_editor = normal | advanced
     std::optional<bool> colour_grade; // ==== colour grade toggle ==== the map's colour cube (Video Settings > Colour Grade)
+    std::optional<bool> classic_effects;       // ==== Classic Look ==== unset = off (Video Settings > Classic Effects)
     std::optional<bool> performance_mode;      // ==== performance mode ==== unset = off
     std::optional<int> fov_percent;            // ==== field of view ==== unset = 100, clamped to fov_percent_min..max
     std::optional<std::string> resolution;     // ==== resolution ==== "native" or "WxH"; unset = native
@@ -198,6 +199,7 @@ struct Config {
     std::optional<std::string> ps3_files;          // [controls] ==== button prompts ==== the PS3 game's folder; empty = found by the game
     std::optional<bool> v10_bounce_pop;            // ==== v10 bounce pop ====
     std::optional<bool> online_custom_meshes;      // ==== full characters ==== other players' characters / mesh items drawn (Mods > Other)
+    std::optional<bool> online_custom_textures;    // ==== custom textures ==== other players' custom things drawn (the online Player List's last row)
     std::optional<bool> online_physics;            // ==== online physics ==== TU3's network-game physics in an online game or Party Play (Mods > Other)
     std::optional<bool> mods_view_icons;           // ==== mods list ==== mods_view = list | icons (Game Settings > Mods, Y switches)
     std::optional<bool> clean_landings_retail;     // ==== score parity ==== clean_landings = retail (true) / strict (false)
@@ -221,6 +223,7 @@ struct Config {
     std::optional<bool> online_free_roam;          // ==== online free roam ==== no play area in an online free skate
     std::optional<bool> online_replay_editor;      // ==== replay editor online ==== the Replay Editor in online free roam (never during a round)
     std::optional<bool> spectate_notice;           // ==== online ==== the "Watching <name>" line when spectating starts (config only; unset = off)
+    std::optional<std::string> hotkeys;            // ==== hotkeys ==== the changed keys, "chat:Y record_clip:R" (assets/hotkeys.hpp reads it); unset / empty = the defaults
     std::optional<bool> road_camera;               // ==== road camera ==== TU3's Road camera states on a road; unset = off (config.ini only)
     std::optional<std::string> skate2_data;        // ==== online ==== the user's Skate 2 data folder (holds data/db/db.big); empty = look beside the game's folders
     std::optional<std::string> skate_it_data;      // ==== skate it world ==== the user's Skate It: a decrypted Wii disc image or a Dolphin extract; empty = no Skate It
@@ -322,6 +325,9 @@ inline constexpr const char* gpu_limit_on_description =
 inline constexpr const char* fps_counter_description = "Show the FPS counter. Also available in Game Settings > Video Settings.";
 inline constexpr const char* colour_grade_description =
     "Colour grade (on / off): the map's colour correction (its colour cube). Also in Game Settings > Video Settings.";
+inline constexpr const char* classic_effects_description =
+    "Classic effects (on / off): Skate 1's and Skate 2's maps with their own game's screen effects (glow, blur, dirt, dark corners, lens). "
+    "With the Classic Look mod: the game picked there. Also in Game Settings > Video Settings.";
 inline constexpr const char* msaa_description =
     "Anti-aliasing (MSAA samples, 1 to 8): 1 = off, else 2, 4 or 8 samples a pixel. It takes effect when the next map loads. Also in Game Settings > Video Settings.";
 inline constexpr const char* exposure_ev_description =
@@ -347,6 +353,9 @@ inline const char* default_text =
     "fps_counter = off\n"
     "# Colour grade (on / off): the map's colour correction (its colour cube). Also in Game Settings > Video Settings.\n"
     "colour_grade = on\n"
+    "# Classic effects (on / off): Skate 1's and Skate 2's maps with their own game's screen effects (glow, blur, dirt, dark corners, lens).\n"
+    "# With the Classic Look mod: the game picked there. Also in Game Settings > Video Settings.\n"
+    "classic_effects = off\n"
     "\n"
     "# Performance Mode (on / off): the most frames a second, for slower graphics cards or streaming while you play. The game\n"
     "# keeps its resolution but is drawn with simpler shading (no shine or reflections) and without shadows, bloom,\n"
@@ -447,7 +456,7 @@ inline const char* default_text =
     "graphics_overhaul = on\n"
     "# HUD Colours: recolour the HUD and the menus.\n"
     "hud_colours = on\n"
-    "# Custom Logos: your own pictures and videos on shirts, decks and hats in Edit Skater.\n"
+    "# Custom Logos: your own pictures and videos on shirts, decks and hats. Off: nobody's show, yours included.\n"
     "custom_logos = on\n"
     "# Hide the Show LS prompt while the replay controls are hidden.\n"
     "clean_replays = on\n"
@@ -568,6 +577,11 @@ inline const char* default_text =
     "# Spectate notice (on / off): when you start watching another player online (Player List > Spectate, or LB + B), a line\n"
     "# says who you are watching and that B stops. Off: no line; B and LB + B still work. Only here, not in the game's menus.\n"
     "spectate_notice = off\n"
+    "\n"
+    "# Hotkeys: the keyboard keys you changed, as action:key with a space between two (chat:Y record_clip:R). Empty = the game's\n"
+    "# own keys. The launcher sets them in Settings > Game > Hotkeys. The actions: free_camera, record_clip, save_last_run, chat,\n"
+    "# pb_leaderboard, online_games, realistic_window, controller_setup, bounce_pop, frame_cap, brighter, darker.\n"
+    "hotkeys =\n"
     "\n"
     "# Controllers. Xbox pads work as always. PlayStation pads (DualShock 4, DualSense, DualShock 3 with the DsHidMini\n"
     "# driver) work too, with RPCS3's default layout. To use your RPCS3 controller settings, copy what is inside RPCS3's\n"
@@ -702,6 +716,9 @@ inline Config load(const std::filesystem::path& path) {
         } else if (key == "colour_grade") { // ==== colour grade toggle ====
             config.colour_grade = parse_bool(value);
             if (!config.colour_grade) std::cout << "CONFIG line " << number << ": colour_grade needs on or off, got \"" << value << "\"\n";
+        } else if (key == "classic_effects") { // ==== Classic Look ====
+            config.classic_effects = parse_bool(value);
+            if (!config.classic_effects) std::cout << "CONFIG line " << number << ": classic_effects needs on or off, got \"" << value << "\"\n";
         } else if (key == "fps_counter") {
             config.fps_counter = parse_bool(value);
             if (!config.fps_counter) std::cout << "CONFIG line " << number << ": fps_counter needs on or off, got \"" << value << "\"\n";
@@ -782,6 +799,9 @@ inline Config load(const std::filesystem::path& path) {
         } else if (key == "online_custom_meshes") { // ==== full characters ====
             config.online_custom_meshes = parse_bool(value);
             if (!config.online_custom_meshes) std::cout << "CONFIG line " << number << ": online_custom_meshes needs on or off, got \"" << value << "\"\n";
+        } else if (key == "online_custom_textures") { // ==== custom textures ====
+            config.online_custom_textures = parse_bool(value);
+            if (!config.online_custom_textures) std::cout << "CONFIG line " << number << ": online_custom_textures needs on or off, got \"" << value << "\"\n";
         } else if (key == "online") { // ==== online ====
             config.online = parse_bool(value);
             if (!config.online) std::cout << "CONFIG line " << number << ": online needs on or off, got \"" << value << "\"\n";
@@ -823,6 +843,8 @@ inline Config load(const std::filesystem::path& path) {
         } else if (key == "online_free_roam") { // ==== online free roam ====
             config.online_free_roam = parse_bool(value);
             if (!config.online_free_roam) std::cout << "CONFIG line " << number << ": online_free_roam needs on or off, got \"" << value << "\"\n";
+        } else if (key == "hotkeys") { // ==== hotkeys ====
+            config.hotkeys = value;
         } else if (key == "spectate_notice") { // ==== online ==== the "Watching <name>" line
             config.spectate_notice = parse_bool(value);
             if (!config.spectate_notice) std::cout << "CONFIG line " << number << ": spectate_notice needs on or off, got \"" << value << "\"\n";
@@ -968,6 +990,7 @@ inline Config load(const std::filesystem::path& path) {
               << ", online_challenge " << (config.online_challenge && !config.online_challenge->empty() ? *config.online_challenge : "(unset: free skate)")
               << ", pad_poll_hz " << (config.pad_poll_hz ? std::to_string(*config.pad_poll_hz) : "(unset: 60)")
               << ", startup_sequence " << (config.startup_sequence ? (*config.startup_sequence ? "on" : "off") : "(unset)")
+              << ", hotkeys " << (config.hotkeys && !config.hotkeys->empty() ? *config.hotkeys : "(unset: the defaults)")
               << ", last_run_window " << (config.last_run_window ? (*config.last_run_window ? "on" : "off") : "(unset: on)") << '\n';
     return config;
 }

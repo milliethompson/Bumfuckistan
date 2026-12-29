@@ -69,8 +69,11 @@ its own changes on top (see [Features](#features)).
 - Sign in from the pause menu or Options and skate with others on the Skate 2 PC port community servers.
 - Public and private free skates, whole-map "All of" free skates, Skate School and Skate 1 San Van free skates.
 - 1-Up, S.K.A.T.E., Spot Battle and Hall of Meat, shared with Skate 2 PC port players when you have Skate 2 set up.
+- **Team games** between CE players, the red team against the blue: Spot Battle, Hall of Meat, Deathrace, 1-Up, Domination, Street and
+  Tranny Contests.
 - Lobby codes: the host gets a 6-digit code and friends use **Join By Code**.
-- Custom maps, custom challenges, custom pictures and custom items work between CE players.
+- Custom maps, custom challenges, custom pictures and custom items work between CE players. The **Player List** switches
+  other players' custom textures off, for everyone or for one player.
 - Name colour boxes.
 
 ### Party Play and challenges
@@ -83,12 +86,12 @@ its own changes on top (see [Features](#features)).
 - **Skate 1 and Skate 2 clothes, hair and board parts**, marked S1 / S2, plus a Body picker (Skate 3, 2 or 1) and a
   filter (Y) by game.
 - **Pro (marquee) items** and props (phone, camera, backpack and more).
-- Undershirts under open jackets, several rings, necklaces and wrist items at once, griptape colour and graphic, eyebrow
+- Undershirts under open jackets, several rings, necklaces, wrist items and belts at once, griptape colour and graphic, eyebrow
   colour, 24 more facial hair styles.
 - Switching gender keeps the other gender's outfit.
 - **Custom Logos**: your own PNG, JPEG, GIF or MP4 pictures (GIFs and MP4s play) on your clothes, deck and grip, and
   as tattoos, on the face and hands too. Other CE players online see them, and see you riding your own board. Drop a
-  picture on an item in Edit Skater and it goes on that item.
+  picture on an item in Edit Skater and it goes on that item. Switch the mod off and nobody wears any, you included.
 - **Custom cosmetics packs** (`.sce`) with full PBR materials, made with the Blender add-on and the launcher's Cosmetic
   Builder. See [docs/COSMETIC_KIT.md](docs/COSMETIC_KIT.md).
 
@@ -180,6 +183,8 @@ something else. You can also update by hand: download the new `launcher.exe` and
 | F8 | Controller setup |
 | F9 / F10 | Record a clip / save your last run |
 | F12 | Realistic Mod settings window |
+
+Change these and more (online chat, PB Leaderboard, brightness, ...) in the launcher: **Settings > Game > Hotkeys**.
 
 ---
 

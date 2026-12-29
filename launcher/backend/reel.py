@@ -94,8 +94,15 @@ def clip_ticks(header: dict[str, str]) -> tuple[int, int] | None:
     return (start, end) if end > start else None
 
 
+def _safe_name(name: str) -> bool:
+    """The game's rule for a file name inside a saved replay (safe_bundle_name, replay/studio bundle.cpp): it stays in the folder the replay
+    is unpacked into."""
+    return (0 < len(name.encode("utf-8")) <= 240 and not any(c in "\\:" or ord(c) < 0x20 for c in name)
+            and all(part not in ("", ".", "..") and part[0] != " " for part in name.split("/")))
+
+
 def read_bundle(path: Path, manifest_only: bool = False) -> tuple[dict, dict[str, bytes]]:
-    """A saved replay's manifest and files. Raises ValidationError for a file that is not one or is cut short."""
+    """A saved replay's manifest and files. Raises ValidationError for a file that is not one, is cut short or names a file outside itself."""
     with open(path, "rb") as f:
         def line() -> str:
             raw = f.readline(512)
@@ -126,6 +133,8 @@ def read_bundle(path: Path, manifest_only: bool = False) -> tuple[dict, dict[str
                     break
             elif kind == "file" and rest.rpartition(" ")[2].isdigit():
                 name, _, size = rest.rpartition(" ")
+                if not _safe_name(name):
+                    raise ValidationError(f"{path.name} holds a file with a name that is not allowed.")
                 files[name] = block(int(size))
             else:
                 raise ValidationError(f"{path.name}: an unknown line (made by a newer game?).")

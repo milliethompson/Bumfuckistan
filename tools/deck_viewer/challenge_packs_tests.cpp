@@ -4,6 +4,7 @@
 // Usage: skate3_challenge_packs_tests [assets/mods/smokeys-challenges]   (exit 0 when every check holds; prints "ALL PASSED")
 #include "challenge_packs.hpp"
 #include "challenge_maker.hpp"
+#include "../../modding/src/challenge_editor.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -75,6 +76,10 @@ int main(int argc, char** argv) {
               "area: \"anywhere\" is wider than any world, [x, y, z] its half sizes, none the 16 x 12 x 16 m box");
         check(by["cc_untitled_group"]->group == "Pack" && by["cc_untitled_group"]->title == "untitled_group",
               "a group without a title is listed under the pack's name; a challenge without a title by its id");
+        std::vector<std::string> elsewhere;
+        check(cp::parse(R"({"format": 1, "groups": [{"challenges": [{"id": "a", "world": "\\\\server\\share\\x", "start": {"position": [0, 0, 0]}},
+            {"id": "b", "world": "../x", "start": {"position": [0, 0, 0]}}]}]})", "P", elsewhere).empty() && elsewhere.size() == 2,
+              "a world that is a path elsewhere is left out");
         std::vector<std::string> bad;
         check(cp::parse("{\"format\": 2, \"groups\": []}", "P", bad).empty() && bad.size() == 1 && cp::parse("not json", "P", bad).empty() && bad.size() == 2,
               "another format, or a file that is not JSON, gives nothing and says why");
@@ -161,6 +166,28 @@ int main(int argc, char** argv) {
                   back.type == "skate" && back.waits[0] && back.waits[1] && near((*back.waits[1])[0], 12.f) && !back.waits[2] &&
                   with_seats[0].challenges[0].waits.empty(),
               "waiting spots by seat: the placed ones in order as \"waits\" (\"wait\" = the first); one or none writes no \"waits\"");
+        { // a slip made by hand in either file: what did not read is kept beside the new one, once, and the next saves go on
+            const auto slipped = mk::folder({root / "slip"});
+            const auto file = slipped / "mod" / "challenges.json", kept = slipped / "mod" / "challenges.json.bak";
+            const auto text = [](const std::filesystem::path& p) { std::ifstream f(p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()); };
+            auto c = one;
+            c.id.clear();
+            const auto titled = [&](const char* title) { c.title = title; return mk::save(slipped, c, why); };
+            titled("First");
+            titled("Second");
+            check(!std::filesystem::exists(kept) && mk::list(slipped).size() == 2, "no copy while all is well");
+            const auto broken = text(file) + "}";
+            std::ofstream(file, std::ios::binary | std::ios::trunc) << broken;
+            check(mk::list(slipped).empty() && !titled("Third").empty() && mk::list(slipped).size() == 1 && text(kept) == broken, "a slip in challenges.json: the file is kept");
+            titled("Fourth");
+            check(mk::list(slipped).size() == 2 && text(kept) == broken, "and stays kept through the next save");
+            const auto good = text(file);
+            std::ofstream(slipped / "info.json", std::ios::binary | std::ios::trunc) << "{";
+            titled("Fifth");
+            titled("Sixth");
+            check(mk::list(slipped).size() == 2 && text(kept) == broken && text(slipped / "mod" / "challenges.json.bak2") == good,
+                  "a slip in info.json: the same, beside the one kept before, and info.json is written again");
+        }
         std::string pack_why;
         const auto sce = mk::pack_sce(dir, "Rail Spots!", pack_why);
         std::ifstream in(sce, std::ios::binary);
@@ -200,6 +227,27 @@ int main(int argc, char** argv) {
               "Smokey's Challenges: 97 Session Spots, each with its turn time, scored anywhere, nothing left out");
         check(s2 == 53 && gone == 0, "53 of them in Skate 2's worlds (San Vanelona and its DLC packs); no Round Loader round, no Skate It map, no "
                                      "Skate 2 Official spot, no \"1-Up\" title");
+    }
+    { // ---- the Challenge Editor's striped walls ----
+        bool inside = true, half = true;
+        for (const auto& [width, height, pitch, shift] : {std::array<float, 4>{16.f, 12.f, 2.f, 0.f}, {1.f, 9.f, 2.f, 1.3f}, {30.f, 1.f, 1.5f, 61.f}, {3.f, 3.f, 12.f, 5.f}}) {
+            float area = 0.f, wanted = 0.f;
+            skate3::modding::hatch_wall(width, height, pitch, shift, [&](const auto& p) {
+                float twice = 0.f;
+                for (std::size_t i = 0; i < p.size(); ++i) {
+                    const auto& q = p[(i + 1) % p.size()];
+                    twice += p[i][0] * q[1] - q[0] * p[i][1];
+                    inside = inside && p[i][0] > -1e-4f && p[i][0] < width + 1e-4f && p[i][1] > -1e-4f && p[i][1] < height + 1e-4f;
+                }
+                area += twice * .5f;
+            });
+            constexpr int kSteps = 400; // the same wall point by point: striped where (along + up + shift) is in the first half of a pitch
+            for (int x = 0; x < kSteps; ++x)
+                for (int y = 0; y < kSteps; ++y)
+                    if (std::fmod((x + .5f) * width / kSteps + (y + .5f) * height / kSteps + shift, pitch) < pitch * .5f) wanted += width * height / (kSteps * kSteps);
+            half = half && std::fabs(area - wanted) < .01f * width * height;
+        }
+        check(inside && half, "the scoring boundary's stripes stay on their wall and cover what they should, wherever the pattern starts");
     }
     std::printf(failures ? "%d FAILED\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;

@@ -82,7 +82,8 @@ The build prints the build id (`online: release 0.3.4, build 6342bfb2`); the ser
   each as the skater its player sent ("Other players' skaters" below) under its name in its player colour; hidden after
   three seconds without frames.
 - Joins, leaves, chat lines and connection notices show as hudcentral messages.
-- Freeskate activities are not played. A proposed activity is accepted and left as it loads (`LeaveChallenge`),
+- Freeskate activities are not played. A proposed activity is accepted and left as it loads (`LeaveChallenge`); a host
+  is asked first, on the challenge proposals' bar (not one who is AFK),
   because a proposal waits for every skater in the game's world: the other players can still play it and this game
   watches from the lobby.
 - Challenges: see "Challenges" below.
@@ -137,6 +138,12 @@ the same tick order, so turns, scores and results come out of the shared run.
   needs 3 players for it); presentations, scenes and highlight reels are not played and complete on the next tick;
   while the simulation does not step (pause menu) the skater stands and its facts still go out; a game that fell
   behind sends up to three standing ticks more per tick to catch up.
+- What a round believes (2026-12-28, `online_round_pace.hpp`): a player's facts only in the order a true game makes them (every
+  game gets the same ones in the same order, so all leave out the same); a game catches up only what its own clock lost, a freeze as
+  the round starts too, and five seconds; a scene's end only with a number at most 16 past the last one's. A player the round has waited for 15 s in all,
+  less what it ran since, is named to the server every second it still waits (`ClientMessage::Stalled`, as the Rust port does after
+  4 s, there in S.K.A.T.E. alone): the server takes them out of a S.K.A.T.E. once every other player's game, two at least, names them
+  at the same tick.
 
 **Which games the Rust port's players share: free skate and 1-Up (and, with the user's Skate 2 data, the other three:
 see "S.K.A.T.E., Spot Battle and Hall of Meat with the Skate 2 port's players" below, which replaces what this
@@ -241,7 +248,7 @@ the session's state (ONLINE_FREESKATE accessor 0x825E83B8, chooser 0x8261FCB0, p
 chooser's lists (`CrossbarMode::variants`). Which list a state takes is INFERRED from the lists' contents
 (`CrossbarMenuModel::online_rows`): a round under way = the plain table (Player List, Contacts, Quit Session); the
 lobby = the list with Host Actions for the host (the challenge mode's also has Start Challenge), the one without for a
-guest; the team, ranked and activity lists are never taken. `PauseMenuHost::set_online_mode` switches the mode while
+guest; a team challenge takes the lists with Switch Team ("Team mode" below); the ranked and activity lists are never taken. `PauseMenuHost::set_online_mode` switches the mode while
 the pause stack is closed and goes back to the mode it replaced when the game is left. Online Challenge Map opens the
 Challenge Map screen with the online listings (next section); Start Challenge goes to `Session::start_now`, Quit
 Session to `quit` (out of the game, still signed in: the offline game again, as TU3 returns to the Career crossbar).
@@ -260,8 +267,8 @@ of the same name) opens the ported Challenge Map screen; `PauseFrontEnd::map_ope
 model as it opens (`MissionHost::populate_online_map`, the career's listings again for the Challenge Map row).
 - The listings follow TU3's `online` map listing in db.big (classes map_listing / map_category / map_commands /
   map_filter; order field 982BD1EAE2334504), with its strings. Retail's tabs are Team | Career | Freeskate | Versus;
-  HOST: Team and Career are left out (the Skate 2 port's servers have neither), and so are Versus: Ranked, the team
-  lobby rows and the game types that port does not share (Street / Tranny Contests, Deathrace, Domination).
+  HOST: Career is left out (the Skate 2 port's servers have none), and so are Versus: Ranked, Street / Tranny Contests and
+  Domination. Team came on 2026-12-28 ("Team mode" below), with its lobby rows, the contests and Domination.
   - **Freeskate** (`ID_FREESKATEOPTION_START`): header Freeskate Options (`ID_MAP_COMMAND_FREESKATE_OPTIONS`, only out
     of a session, as TU3's filter `MapMode.GetOnlineMode() == NotInSession`) with Solo Freeskate Here
     (`online_freeskate_here_solo`); header Freeskate Locations with Downtown, Industrial and University District
@@ -473,7 +480,7 @@ and NO multiplier, "Spot Owned!" as the lead changes.
   Party Play's: the score alone).
 - **The multiplier.** `Physics::IsScoringMultiplierActive`: a Skate 2 graph scores OwnTheSpot without the sequence
   multiplier (the Rust port's challenge/system.rs: types 6, 8, 9, 26, 35, 36); TU3 reads the challenge's own setting (key
-  0xCB837EEF50958FBB), false in the 1-Ups'. `Host::multiplier_active` (off for Spot Battle and 1-Up, on for the rest; HOST:
+  0xCB837EEF50958FBB), false in the 1-Ups'. `Host::multiplier_active` (off for Spot Battle, 1-Up and Domination, on for the rest; HOST:
   the setting itself is not read) goes into the ScoreModule's input each tick (`ScoreFeed::multiplier_active`), and the
   trick display and the HUD record show 1 while it is off. This is scoring, not only display: before, a Spot Battle line
   on this port scored with a multiplier the other players did not get.
@@ -893,7 +900,8 @@ the other client; the real Rust game joining this game's lobby with its default 
 the user's Skate 2 save), each drawn from Skate 2's data; the Rust game's trace for this game's player. `online_net` tests
 cover both formats (synthetic vectors, limits, truncations, hostile names and texts, the two captured blobs when present).
 Test aids: `--menu-input F:shot=NAME` (PNG into `SKATE3_ONLINE_SHOTS`), `SKATE3_ONLINE_TEST_LOOK=<file>` (send a file as this
-game's Recipe), `SKATE3_ONLINE_RECIPE_DUMP=<folder>` (keep received Recipes).
+game's Recipe), `SKATE3_ONLINE_RECIPE_DUMP=<folder>` (keep received Recipes). Both in developer builds only, as `--online-turn-trick`,
+`--online-race-gates` and `SKATE3_ONLINE_TEST_BAIL` are.
 Also RUN: three clients, the second and third arriving together (one swap of two puppets, 0.46 s); hostile Recipes through the
 wire (noise under version 1, a real character with a component count of 0xFFFFFFF0, a "../.." recipe name, 128 KiB of
 0xFF: each refused with its reason, the puppet shows the stock skater, nothing written); Party Play's turn swap after the
@@ -1383,6 +1391,19 @@ each with OK. No "Signed in as" line.
   connection closed, offline until asked) and `ID_ONLINE_DISCONNECT_BY_USER` "You have signed out of EA Nation." with OK.
   INFERRED: when TU3's row shows which label (the strings are the game's own; found by decoding english-global.bin against
   the ID names in the TU3 image).
+- Change Name while signed in (HOST, 2026-12-28, the user: "make change name on the edit skater, make it like live update cause atm
+  you gotta disconnect from ea nation cause we got rid of the button"; the row above is Check for Updates since 2026-12-19): the
+  server knows a player's name from `Hello` alone and ignores a second one (0.3.8, 0.3.9 and the port's main). So the new name
+  signs in on a second connection beside the old one (`Session::rename`, `rename_step`, `Rename`), joins the same game
+  (`join_lobby`, a private one by its lobby code), is handed it with MAKE_HOST when the old self hosts it, and takes over once that
+  is heard; the old connection closes. `GameJoined` for the game the player is in (`renamed`) leaves what they chose there, the
+  other skaters and the skater's place alone. The others read "<new> joined.", "<new> is now the host" and "<old> left.", and
+  their games build the skater again for the new player. No server change.
+  It waits for the end of a round or the game's challenge, a tournament, a move or a proposal, and until the player is back from
+  Edit Skater's set or the Replay Editor; the session needs room for one more, and a private one's code (its host and who joined
+  by it have that). A popup tells the player who waits for a challenge, a tournament or for leaving the session. A name the
+  server refuses: "Nickname not permitted.", and the old one is back in config.ini (`name_refused`) and on Edit Skaters' card. No
+  answer, or a session that takes nobody in: still the old one, tried again a minute later.
 - Session `wait_for_player` / `sign_in` / `cancel_sign_in` / `sign_out` / `signing_in` / `take_sign_in_notice`, main.cpp's
   online block. Test hook: `SKATE3_TEST_SIGNIN_POPUP=1` makes a hidden run wait for the player and show the popups.
 
@@ -1597,7 +1618,7 @@ ml_online.txt = the `online` map listing).
   11 DLC), Hall of Meat battle 17 (16 + Danny Way), S.K.A.T.E. 11 (9 + 2), 1-Up 16 (11 + 5), Deathrace 11, Domination 18, Street
   12, Tranny 13. The RPCS3 copy's DLC set differs a little from the user's packs (it has no Mega Compound 1-Up; extra Session
   Spots such as Snow Sesh / 10.12.02).
-- **This build** (HOST): the tabs this port's servers can play, Freeskate | Versus, then this port's own Sessions and Custom Maps.
+- **This build** (HOST): the tabs this port's servers can play, Team ("Team mode" below) | Freeskate | Versus, then this port's own Sessions and Custom Maps.
   Versus is retail's Unranked block: Quick Match, Spot Battle, Hall Of Meat Battle, Deathrace (TU3's races on retail's race_shared
   since 2026-12-21, research/ONLINE_HOM_DEATHRACE.md), S.K.A.T.E., 1-Up. A type: Versus Options > Quick Match, TU3's headings (Spot Battles, Session Spots, Hall of
   Meat, Races, S.K.A.T.E., 1-Up; retail's sort, a title starting with a digit last), then **New San Van** (Skate 2's own
@@ -2178,6 +2199,56 @@ moderation panel (Rust port branch `item-shadowban`; `custom-items-shadowbans.js
   player's skater (`Session::item_message`). An item of this game's own packs still shows on them: this player installed it.
 - **An older build of this game** against such a server: a joiner and anyone who had not received the items never gets them, pictures and
   characters go at once; pack items it had already received stay until it is restarted.
+
+### Custom textures off, in the Player List (2026-12-27, branch custom-textures-off)
+
+User: "can you add a way online in the player list to disable custom textures, cause people have so many and it lags there game". DESIGN, this
+port's own (the retail Player List has no such row):
+- **The rows.** The list's last row is "All Custom Textures: On / Off", a player's sub-menu ends with "Custom Textures: On / Off" (action
+  code 22, for guests too). A, left and right switch it with the menu left open: `PlayerListScreen` changes the row's text in the movie
+  (`SetItemText` + `Update` on its menu_picker) after the movie's own call has returned.
+- **What off means** (`online_custom_textures`, main.cpp): of that player nothing custom is asked for (`Exchange::set_known` is told whose item it
+  is), received or drawn: pictures, pack items (from this game's own packs too), full characters. A pack item shows as its model's retail
+  variant; one with a mesh of its own as the slot's default item (`CasSession::profile_text_here`): before, it was left off, and a skater in
+  such a top had no torso (a shadowbanned player's too). A full character shows as the stock skater, whose file an online game now builds when it
+  is not there (`build_default_skater`): with a saved skater nothing had built it, and anyone shown as the stock skater stayed a copy of this
+  game's own, pictures included. On again, `online_look_again` runs the player's manifest once more, so what was skipped is asked for, and
+  builds the skater again.
+- **Kept.** Everyone's switch in config.ini `online_custom_textures`; one player's by the server's user id, until the game closes, and it goes when
+  everyone's is switched.
+
+### Custom Logos off (2026-12-27, same branch)
+
+User: "make custom logos mod toggle actually work if you turn that shi off disable all custom logos on all players along with yours". The mod
+only hid the picker in Edit Skater. Now `assets::custom_logos_shown()` follows its switch, apart from the picker's flag, which every scene's end
+takes down with the mods:
+- Every look this game makes from a record goes without its `stamp_png` lines (`record_profile_text`, so the caches, the look sent online and the
+  Skate 2 form follow by themselves); the record keeps the pictures. A demo's skater and the PB ghost go without them too, and other players' pictures
+  are neither asked for nor drawn.
+- Set in `deck_viewer_main` before the first skater is built (`custom_logos_on`: config.ini `[mods]`, `--mod`, `--mods`, else `local\mods.txt`). Switched in
+  play, the frame loop builds the player's skater again on a worker and swaps it in place, or loads the map again on the spot where a scene keeps no
+  live data (online off in config.ini), then sends the look again. shortcut: called teammates change at the next map.
+
+### AFK (2026-12-27, branch online-afk)
+
+User: "add a way to set yourself to afk so when you set it you never join the challenge, and if you sit still for like 10 mins it marks you as afk
+and leaves the challenge only". DESIGN, this port's own (`online_play::Afk`):
+- **By hand.** The Player List's row under the other players, "Go AFK" / "Come Back from AFK" (action code 23, `PlayerListScreen::own_row`). It closes
+  the menu; in a round it asks first, as Leave Challenge does. It stays, whatever the player does, until that row, Enter Challenge or another session
+  ends it (and Start Challenge when the player is alone, where the list does not open). Not a row of the Multiplayer column: a host's challenge lobby
+  fills the movie's eight.
+- **By itself.** Ten minutes without input, with a line 30 seconds before. Input is the pad against its last one (a held button or a stick that rests
+  off centre is none), and the keyboard and mouse while the game's window is in front. The next input ends it.
+- **What it does.** `Session::update` sends Leave Challenge for any challenge an AFK player is in or that loads with them in it, so nothing is loaded and
+  the server starts the round without them; they stay in the session. No server change: 0.3.8 does the same. A host's Start Challenge counts
+  the AFK players out ("Waiting for more skaters"), since the server would call a load off that too few finish.
+- **What the others see.** Bit 0x0400 of the frames' flags word (`Afk::FLAG`; 0x0800 beside it is the turn wait): "(AFK)" after the name in the lobby panel and
+  the Player List, "X is AFK." / "X is back." in the chat box (one change in two seconds at most, team picks too: `Remote::takes`). Older builds
+  and the Rust port do not read the bit, and the server passes the word on as it is.
+- **Never in a tournament**: its players wait long for their match, and the server starts it.
+- A load given up before its round began (called off, gone on without this game, the session left) now ends as a round does, in `end_round` for every
+  way out: the round made ready used to stay, and hid the lobby panel until the next one.
+- Test aid: `SKATE3_ONLINE_TEST_AFK=<seconds>` in place of the ten minutes.
 
 ## Protocol 20: the Skate 2 Rust port's 0.3.8, hardware IDs (2026-12-16, branch online-038)
 
@@ -3206,3 +3277,102 @@ Tournament row is not in the menu and nothing of it is sent. A Skate 2 game, or 
 **Test aids.** `SKATE3_TEST_TOURNAMENT="SECONDS:command,..."` (the commands are in main.cpp beside it) drives a hidden game against a local server.
 Bot players: `online::Client` in a loop that plays back frames it heard. A bot must send a look (Recipe) after it joins: the server does not
 count a player without one as there, and waits 2 minutes for it. The server takes 8 connections from one address.
+
+## Team mode (2026-12-28, branch `team-mode`)
+
+User, 2026-12-28: "were missing all of skate 3s team mode". Skate 3's unranked team challenges, the red team against the blue one. The rules are the
+retail scripts' own: every online challenge script has a team side, on when `Online.IsTeamChallenge()` is true. This port only had to say who is on which
+team and to give the scripts the calls they make there.
+
+**What is there.**
+- Online Challenge Map > **Team**, the first tab, as TU3's `online` map listing has it: Join Team Lobby (none there: TU3's popup
+  0x2E asks to create one, Yes first, B does nothing), Quick Match, then Spot Battle, Hall of Meat, Street Contests, Tranny Contests, Deathrace, Domination,
+  1-Up. TU3 has no team S.K.A.T.E. In a session the rows are the Versus tab's Move to Challenge / Propose. Freeskate tab: Join Team Lobby Here.
+- A team challenge's lobby: the retail pause lists with **Switch Team** (it asks first, then says it to everybody), the players in two boxes, two team colours.
+- In a round: the team banners of `hud2/hudcentral`, the standings with both teams' scores, the result screen `hudComponents/endchallenge_teams`.
+  A score that does not count for its team stands in brackets (`ID_SCORE_NOT_COUNTED`), in the standings and in the result.
+- The name over a player's head takes the team's colour, dark red or blue (0x827840E8 draws it, 0x824FF8A8 picks the colour: the player's team, else its
+  number).
+- Skate 1 battles, custom map games and challenge packs have their team games too.
+
+**Teams without the servers' help** (`tools/deck_viewer/online_teams.hpp`). The Skate 2 port's servers know no teams.
+- A team game is a challenge of its own, `<game>~team` under the key `hash("skate3-native/team/" + the game's key)`: only builds that have it meet in it.
+- A pick (none, red, blue) is each player's own: two free bits of the lobby frames' flags word, and a vote note on the round's first facts, so all games
+  split the players alike at tick 0. Who picked nothing fills the smaller team, red first; two players or more never make an empty team.
+- A team lobby is a free skate `whole_<map>~team`: a public meeting place, from which the host takes everybody to a team challenge. TU3's own matches lobby
+  against lobby, which needs the server.
+- Nobody enters a team round in play, and a team Spot Battle has no Infinite Rounds.
+- Contests and Domination have no type on the servers: they go as a Death Race (type 6: everybody at once, from one player on) and are told from one by
+  their retail names, `online_teams::own_game`. Only a server's statistics see the difference.
+
+**The scripts' team rules.** Spot Battle, Hall of Meat: one player at a time, in player order; a team's score is its best min(red, blue) players'. 1-Up: the
+whole team on turn skates at once; three letters end it. Deathrace: the places' points added up (its heat is over once the last racer on the track leaves:
+`Race.IsInRace`, missing until 2026-12-28, so any online race ran on to its time limit there). Contest: each round's points added up, the team with more
+wins the round, most rounds win. Domination: most spots at the clock's end.
+
+**Domination** (type 51, graph `domination`; 13 maps of the disc and 5 of the download packs, 9 spots each, `dom_dark_01` 11, 180 s). Each spot is an objective with its own Lua
+condition: every game runs every player's nine conditions from that player's facts (`online_challenge.hpp` `Spots`, the career's `ObjectiveRuntime`) and posts
+`objectivecomplete` for each one a landed line fulfils. `Objective::landing_only` keeps a condition true until the line lands. The script keeps the owners;
+the spot's marker takes the owner's colour (`Map` / `VisualIndicators` calls, records 5D7D090ED988F3D3 red, 54603FFC31D8DBF3 blue). No score multiplier.
+- Its start, `dom_*_locator` with six places, is one of the world's own locators (`content/global_locators`, a pack's too), in no challenge's group:
+  `assets::add_global_locators`. The other games' starts are in the groups; ctest `online_challenges_lab` and `online_team_games` look every one up.
+- A record's key does not survive the trip through Lua as a number (it is cut to 48 bits): natives read it from the value's raw bytes (`record_key`).
+
+**Street and Tranny contests** (types 8 and 15, graph `contest_shared`; 10 and 11 of them on the disc, 12 and 13 with the download packs). One to three rounds,
+`ContestRounds[]`, each a record of class `challenge_contest_round` the data reader follows as it does a race's heats.
+- A round is the best line, longest grind, longest or highest air ... (`Contest.eContestType`), inside the round's `SpotVolumes` when it has any and not
+  outside `RoundBoundary`. The script asks the game what the line held (`Trick.GetNumTrickType`) and what the air was (`Trick.GetCompletedAir...`).
+- It hears `onlinesynccomplete` and the props' `additionalhull...complete` only with its own `ActivityKey` (`ChallengeRuntime::activity_fields`).
+- Its ramps: the groups the challenge names (global data 0x876BF0819AA58858) while the round runs, and each round's own (`RequiredChallengeHulls`). The
+  world has them loaded already for the career (main.cpp `MISSION_HULLS`). Domination, `street_univ_02` and `street_indu_02` name none, and the groups
+  called after them hold no geometry: nothing to show there.
+- Between two rounds the script holds up a table for 6 s: the round's points, rounds won, each team's players (`Host::round_results`). Continue puts it
+  away on this game alone; the round does not wait for it.
+- A contest measured in metres shows them in the player's unit there and in the standings, "21.6 ft" (0x8265DF38, 0x825BCC10: "%.1f", then
+  `ProcessDistance` 0x824FE848; `HudHomScoringScreen::distance_text`).
+
+**Results.** `Online.OnlineChallengeComplete(rows, teams)` gives both tables; `result_screen` builds the movie's from them. The place comes from the first number
+alone (825BCE90): players level on it share a place. HOST: TU3's script marks the scores that do not count by player number, so its mark lands on another
+row when the teams' players alternate; here it is on the player's. The team logo is TU3's (825A5B20): class `challenge_team_logos`, eight for each colour, by the session's
+number.
+
+**As TU3 has it, though it looks odd.** A tied Spot Battle or Hall of Meat says "Red Team Wins!", then the result screen says DRAW: the scripts' `challenge_finished`
+takes team 1 unless team 2 ranks first, and a tie ranks both second. With teams on, a race's standings have no times (the movie's own rule). The assignment
+and winning banners hide themselves after 1.3 s (their clips run to the end), the normal one after the game's 2 s.
+
+**Message lines.** The central HUD has three, each with its own clip and clock (its update 0x82664550, 60 a second): the plain message (180 updates), the modified
+one lower on the screen ("Round 1", "Gate Passed!": 180 updates, or until `HUD2.ClearModifiedCentralMessage` when its last argument is true, S.K.A.T.E.'s "It's
+X's turn") and a team's banner (120). They stand together: a turn's banner and "Round 1" come in one tick. `HudCentralScreen::Line`; the career's challenges,
+Party Play, every online round and a demo's HUD show them so. Until 2026-12-28 one line held them all: the last message of a tick won, and a banner under a
+later message never went.
+
+One function shows a script's message for all three (`PauseMenuHost::show_central_message`), with what the script says about it:
+- **Colour.** `HUD2.eMessageColour` Green is no colour. Skate 3's movie shows the text in its big glowing banner (`ShowCelebratory`, moved by the message data's
+  values 2 and 3) in the plain message's place: "One-Upped!", "X Wins!", "Round Over", a spot owned, "New Personal Best". Skate 2's movie (HUD Style) has no
+  such banner and writes them in green, 0x82BE19 of its screenmanager.apt. Until 2026-12-28 they were plain white.
+- **Sound**, by `HUD2.eMessageAudioHook`: Default `FE_SOUND_CENTRAL_MESSAGE_DEFAULT` (was left out), Fail `FE_SOUND_CHALLENGE_FAILED`, Owned
+  `FE_SOUND_OWNED_DOM_MESSAGE` (the career had Success for it), Success `FE_SOUND_CHALLENGE_SUCCESS`, a name the game's sound data does not have: silent in TU3
+  too. The lower message and a team's banner have none, the movie asks for none. NOT KNOWN: the game keeps one setting for a plain message and a banner (central
+  HUD +640, both sent to the movie in the script's order, 0x82663F38 / 0x826642C8), so when a spot owned also takes the lead it may play Default; here it is Owned.
+- **Values.** "+{0:time} added!" is "+5.0 s added!" (0x824FE900: seconds with their unit; INFERRED: one digit).
+- `HUD2.ShowChallengeFailedMessage` (0x82850E28) sends the movie SetState 7, a state it does not have: a lost race shows no red line, here neither.
+
+**A team race's "Position" box** belongs to the race manager: with teams on the leaderboard it writes this player's place and the number of racers at every update
+(0x82560468). The script only sets it up.
+
+**Not the same as TU3, or not there.** No ranked team matches, no persistent teams with names, logos and records, no lobby against lobby (all need a
+server), no Own the Lot (its activities are not ported), no minimap spots in Domination, no team intro or outro scene. HOST: how a team is picked, the
+team lobby, the tab's Sessions row wording. The Versus tab still leaves out contests and Domination, which TU3 has there too. `dom_dwgh_01`, `street_dwgh_01`
+and `vert_dwgh_01` (and five Versus games) play in `dist_dannywaydlc`, a world neither the disc nor a pack holds: they are never listed. Danny Way's
+Hawaiian Dream has its own (`dom_dwmc_01`, `vert_dwmc_01` ...).
+
+**Checks.** ctest `online_team_games`: every team game of the disc plays itself to its end without the game (skate3_challenge_lab `none --party-all N --online
+--teams --auto --game-mode 5`), `online_team_leaver` the same with an opponent who stands idle and leaves (`--leave FRAME`); `online_places` for teams, lists
+and result rows; `asset_loading` (crossbar_tests.cpp) for the pause lists. By hand (2026-12-28):
+- Two round hosts side by side: every Domination map and contest, spots, rounds, points and results as the script has them.
+- Console players over a local skate2-server, each with the game's own `online_play::Session` and `online_challenge::Host` and no window (session notes
+  `team-netplay\`): every kind of team game with 2 to 8 players, compared on all games: teams, states at their ticks, lines, spots, tables, results. With
+  Switch Team, someone leaving (the only opponent, the host, a team's extra player, the last racer on the track), leaving the challenge only, joining in the
+  middle (waits for the next round), AFK, and a team lobby whose host moves everybody.
+- Two hidden real games on a local server (session notes `team-netplay\two-games\`): the Team tab, a team lobby and its move, one whole round of each kind; the
+  same states on both sides, pictures looked at. Only this showed that `<game>~team` had no arrival place and that Domination's start is a world's own locator.

@@ -355,6 +355,10 @@ add_executable(skate3_item_texture_skater_tests item_texture_skater_tests.cpp)
 target_link_libraries(skate3_item_texture_skater_tests PRIVATE skate3_assets)
 if(_cas_bank_data)
   add_test(NAME item_texture_skater COMMAND skate3_item_texture_skater_tests "${_cas_bank_data}" "${CMAKE_SOURCE_DIR}")
+  # the same with next to no room for what was built before (CasLiveSkater::trim_caches)
+  add_test(NAME item_texture_skater_small_cache COMMAND skate3_item_texture_skater_tests "${_cas_bank_data}" "${CMAKE_SOURCE_DIR}")
+  set_tests_properties(item_texture_skater_small_cache PROPERTIES ENVIRONMENT SKATE3_CAS_CACHE_MB=1)
+  set_tests_properties(item_texture_skater item_texture_skater_small_cache PROPERTIES RESOURCE_LOCK item_texture_skater) # (one work folder)
 endif()
 # ==== waists ==== Skate 1's / Skate 2's trousers under every kind of top (SKATE1_DATA / SKATE2_DATA; skipped without them)
 add_executable(skate3_waist_fit_tests waist_fit_tests.cpp)
@@ -397,6 +401,7 @@ add_test(NAME presentation_helpers_units COMMAND skate3_presentation_helpers_tes
 # ==== exposure ==== config.ini exposure_ev: read, clamp, and the Up / Down write-back (playtest_config.hpp).
 add_executable(skate3_playtest_config_tests playtest_config_tests.cpp)
 target_compile_features(skate3_playtest_config_tests PRIVATE cxx_std_20)
+target_link_libraries(skate3_playtest_config_tests PRIVATE skate3_assets skate3_pad_input) # ==== hotkeys ==== hotkeys.hpp, the key names
 add_test(NAME playtest_config_exposure COMMAND skate3_playtest_config_tests)
 # ==== Game Settings > Mods > Other ==== the page's widgets and value lists (other_settings.hpp) and config.ini's msaa key.
 add_executable(skate3_other_settings_tests other_settings_tests.cpp)
@@ -727,6 +732,11 @@ if(TARGET skate3_missions)
     add_test(NAME challenge_bridge_ftl_univ_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ftl_univ_02 --leader-arrive 400 --force 500 --choice 900:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_photo_univ_08 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" photo_univ_08 --force 400 --frames 1600 --choice 1300:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_film_univ_05 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" film_univ_05 --force 400 --force 430 --choice 1200:continue --frames 1500 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # the challenge scripts' messages: a 1-Up's lower line, cleared before the next score, and its glowing banner; a team contest's banner
+    add_test(NAME challenge_bridge_messages COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" 1up_univ_01 --frames 2600 --sequence-every 300:3000 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_bridge_messages PROPERTIES PASS_REGULAR_EXPRESSION "1UP_OTHERSTURN colour 0 audio 0 .modified..*audio 0 .modified, cleared..*1UP_ONEUPPED colour 2")
+    add_test(NAME challenge_bridge_team_banner COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" street_indu_01 --frames 700 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_bridge_team_banner PROPERTIES PASS_REGULAR_EXPRESSION "MESSAGE_TEAMINDICATION colour 0 audio 0 .red team.")
     # ==== custom maps ==== every challenge type a custom map can hold, on the retail script of its type (custom_challenges.hpp):
     # the built-in test map's boxes (custom_test_map.hpp), objectives forced / scores and places scripted as above
     set(custom_run skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}")

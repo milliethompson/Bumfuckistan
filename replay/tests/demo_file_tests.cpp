@@ -46,6 +46,18 @@ int main() {
         header.set("stance", "goofy"); // a key set twice keeps its place and the last value
         header.profile = "select\tArm\te58daa03f74c4aa1\t000053f903e38817\nscalar\ttruck\t0.7\nmale\t1\n";
 
+        // a demo can come from anybody: its map is a name in the maps folder
+        for (const auto& [name, single] : {std::pair<std::string, bool>{"University.skate", true}, {"Zen Plaza.s3map", true}, {"..map", true}, {"\\\\server\\share\\x.s3map", false},
+                                           {"//server/x.blend", false}, {"..\\x.s3map", false}, {"C:x.s3map", false}, {"..", false}, {".. .", false}, {"", false}})
+            check(skate3::io::single_name(name) == single, "a map's name: \"" + name + "\"");
+        for (const auto& [path, away] : {std::pair<std::string, bool>{"\\\\server\\share\\a.hdr", true}, {"//server/a.hdr", true}, {"/\\server\\a.hdr", true}, {"\\\\?\\UNC\\server\\a.hdr", true},
+                                         {"\\\\.\\pipe\\a", true}, {"\\??\\UNC\\server\\a.hdr", true}, {"\\\\?\\C:\\skies\\a.hdr", false}, {"C:\\skies\\a.hdr", false}, {"/skies/a.hdr", false}, {"a.hdr", false}, {"", false}})
+            check(skate3::io::on_another_pc(path) == away && skate3::io::on_another_pc(std::wstring(path.begin(), path.end())) == away, "on another PC: \"" + path + "\"");
+        for (const std::string map : {"\\\\server\\share\\x.s3map", "../x.skate"}) {
+            std::ofstream(dir / "elsewhere.s3demo", std::ios::binary) << "S3DEMO 1\nbuild 1\nmap " << map << "\nphysics easy\nticks\n";
+            check(throws(dir / "elsewhere.s3demo"), "a demo with a map elsewhere is refused");
+        }
+
         std::vector<demo::Row> rows;
         const demo::Basis a{{{1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}, {0.f, 0.f, 1.f}}};
         const demo::Basis b{{{0.70710678f, 0.f, -0.70710678f}, {1e-9f, 0.99999994f, -0.f}, {0.70710678f, 3.4e-38f, 0.70710678f}}};
@@ -286,6 +298,17 @@ int main() {
         check(throws(dir / "broken.s3demo"), "damaged packed ticks are refused");
         std::ofstream(dir / "cutv2.s3demo", std::ios::binary) << v2text.substr(0, v2text.find('\n', data_at) + 40);
         check(throws(dir / "cutv2.s3demo"), "a v2 file cut inside its ticks is refused");
+        const auto sized = [&](const std::string& sizes) { // the same file with other sizes for its ticks
+            std::ofstream(dir / "sizes.s3demo", std::ios::binary) << v2text.substr(0, data_at) << "data lzms " << sizes << v2text.substr(v2text.find('\n', data_at));
+            return throws(dir / "sizes.s3demo");
+        };
+        check(sized("1000000000 100") && sized("100 18446744073709551615"), "sizes no recording has are refused");
+        std::ofstream(dir / "settings.s3demo", std::ios::binary) << [] {
+            std::string text = "S3DEMO 1\nbuild 1\nmap University.skate\nphysics easy\n";
+            for (std::size_t i = 0; i <= demo::most_settings; ++i) text += "set key" + std::to_string(i) + " 1\n";
+            return text + "ticks\n";
+        }();
+        check(throws(dir / "settings.s3demo"), "more settings than any recording has are refused");
 
         { // ==== demo mod options ==== the Mods > Other switches a run had on, and the search for an older file's
             namespace mo = demo::mod_option;
@@ -321,6 +344,12 @@ int main() {
             const auto from = [&](std::uint64_t first) { f.header.clip = std::make_pair(first, std::uint64_t{3000}); return demo::clean_start(f); };
             check(from(1300) == 900u && from(1200) == 900u && from(1199) == 500u, "the last start with 5 s before the clip");
             check(!from(399) && from(400) == 100u, "none early enough, or none with a second of pad before it: from the load");
+            const auto party = [&](std::string spot, std::string players = "c:player") { f.header.set("spot", std::move(spot)); f.header.set("party_play", std::move(players)); f.header.clip = std::make_pair(std::uint64_t{1300}, std::uint64_t{3000}); return demo::clean_start(f, true); };
+            check(!party("party|c|Session Spot|Pit|"), "a Party Play video: a start that is no LB + Up reset is none");
+            f.notes.push_back({500, "party_reset", ""}), f.notes.push_back({1250, "party_reset", ""});
+            check(party("party|c|Session Spot|Pit|") == 500u && demo::clean_start(f) == 900u, "the last reset with 5 s before the clip; the check's start stays the last of all");
+            check(!party("party|c|1-Up|Pit|"), "a 1-Up reset keeps the rounds before it: from the load");
+            check(!party("party|c|Spot Battle|Pit|", "c:player,default"), "two players: who begins is drawn at random: from the load");
             using Props = std::map<std::string, std::string>;
             check(demo::start_props(f, 40).empty() && demo::start_props(f, 500) == Props{{"a", "1,2"}, {"b", "3"}} && demo::start_props(f, 900) == Props{{"a", "4"}, {"b", "3"}},
                   "a start's moved props: where each was last");

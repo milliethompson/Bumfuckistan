@@ -70,9 +70,9 @@ int version_rank(const std::string& folder) {
 }
 std::optional<fs::path> existing_exe(fs::path p) {
     std::error_code ec;
-    if (p.empty()) return std::nullopt;
+    if (p.empty() || io::on_another_pc(p.native())) return std::nullopt; // (a config.ini gets passed around: it may not name any program)
     if (io::is_directory(p, ec)) p /= "blender.exe";
-    if (io::is_regular_file(p, ec)) return fs::absolute(p, ec);
+    if (_wcsicmp(p.filename().c_str(), L"blender.exe") == 0 && io::is_regular_file(p, ec)) return fs::absolute(p, ec);
     return std::nullopt;
 }
 std::string env(const char* name) {
@@ -751,6 +751,8 @@ std::vector<fs::path> find_custom_maps(const fs::path& dir) {
     };
     scan(dir);
     for (const auto& folder : skaterxl_map_folders()) scan(folder);
+    for (const auto& map : opened_custom_maps())
+        if (std::none_of(out.begin(), out.end(), [&](const fs::path& p) { return io::equivalent(p, map, ec); })) add(map);
     // one file reached twice (a linked folder inside another linked folder, or the maps folder linked too): listed once
     std::set<std::string> seen;
     out.erase(std::remove_if(out.begin(), out.end(), [&](const fs::path& p) { return !seen.insert(lower(p.lexically_normal().string())).second; }),

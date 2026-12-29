@@ -9,7 +9,7 @@ from PyQt5.QtGui import QCloseEvent, QDesktopServices, QIcon, QImageReader, QMou
 from PyQt5.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView,
                              QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QSizePolicy, QStyle, QVBoxLayout, QWidget)
 
-from backend import cosmetics
+from backend import cosmetics, hotkeys
 from backend.cosmetics import COSMETICS_TYPE
 from backend.replay_fx import REPLAY_FX_TYPE, summary_of as replay_fx_summary
 from backend.tas import TAS_TYPE
@@ -821,7 +821,9 @@ class MainWindow(QMainWindow):
         if mod.tags: rows.append(("Tags", html.escape(", ".join(mod.tags))))
         if mod.dependencies: rows.append(("Needs", html.escape(", ".join(mod.dependencies))))
         if mod.conflicts: rows.append(("Conflicts with", html.escape(", ".join(mod.conflicts))))
-        if mod.website: rows.append(("Website", f'<a href="{html.escape(mod.website, quote=True)}" style="color:#ff8f33">{html.escape(mod.website)}</a>'))
+        if mod.website:  # (a link only to a web page: any other address can be a program)
+            shown = html.escape(mod.website, quote=True)
+            rows.append(("Website", f'<a href="{shown}" style="color:#ff8f33">{shown}</a>' if mod.website.lower().startswith(("http://", "https://")) else shown))
         info = self._info_table(rows)
         if mod.type == COSMETICS_TYPE:  # each item: its name and the model it goes on (backend/cosmetics.py)
             listed = cosmetics.items_of(mod.extra, self.services.paths.mods / mod.id)
@@ -1074,8 +1076,11 @@ class MainWindow(QMainWindow):
             settings = GameSettings(path).load()
         except OSError:
             return []
-        return [m for section in settings.sections if section.name.lower() == "mods" for m in section.settings
+        mods = [m for section in settings.sections if section.name.lower() == "mods" for m in section.settings
                 if m.kind == "switch" and m.key not in UNLISTED_BUILTIN_MODS]
+        keys = hotkeys.of_config(settings)
+        for mod in mods: mod.description = hotkeys.in_text(mod.description, keys)
+        return mods
 
     def _builtin_blocked(self, mod) -> str:
         """Why a game mod is greyed out here as in the game (Game Settings > Mods: "Weather (Needs Weather Pack)"), its switch left

@@ -295,6 +295,22 @@ int main(int argc, char** argv) {
             std::set<std::int16_t> welded(cloth_g.coord_index.begin(), cloth_g.coord_index.end());
             check(welded.size() < 9, "cloth welds the points within 2 mm (a thin wire's round would be one point)");
         }
+        { // items made to take minutes (another player's): tens of thousands of points in one place, one triangle metres wide
+            CasPartGeometry heap;
+            heap.model.vertices.resize(60000);
+            heap.model.indices = {0, 1, 2};
+            check(!attach_custom_cosmetic_cloth(heap, 0xCE5F000000000104ull, 0.03f), "60,000 points in one place: it hangs still");
+            const auto triangle = [](std::initializer_list<std::array<float, 3>> corners) {
+                CasPartGeometry g;
+                for (const auto& c : corners) { SkateVertex v{}; for (std::size_t k = 0; k < 3; ++k) v.position[k] = c[k]; g.model.vertices.push_back(v); }
+                g.model.indices = {0, 1, 2};
+                return g;
+            };
+            const auto skin = triangle({{0.f, 1.f, 0.f}, {0.01f, 1.f, 0.f}, {0.f, 1.01f, 0.f}});
+            check(trim_custom_cosmetic_covered(skin, triangle({{-2.4f, -2.4f, 0.01f}, {2.4f, -2.4f, 0.01f}, {0.f, 2.4f, 0.01f}})).model.indices.empty() &&
+                      trim_custom_cosmetic_covered(skin, triangle({{-2.4f, -2.4f, 0.1f}, {2.4f, -2.4f, 0.1f}, {0.f, 2.4f, 0.1f}})).model.indices.size() == 3,
+                  "a triangle metres wide covers the skin 1 cm under it, not 10 cm");
+        }
         { // ==== props ==== (user 2026-12-12: "why do the chains go like bubbly ... same with the headphones, its when i wiggle it") a
           // 2 mm wire (rings of 8 points every 1 cm, 16 cm long) shaken 3 cm side to side at 3 Hz: as a rope every ring stays round
           // while the wire swings; with TU3's driver rule (a particle never behind its driver's plane) the rings blew up into blobs

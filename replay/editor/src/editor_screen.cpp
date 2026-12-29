@@ -4,6 +4,7 @@
 
 #include "skate3/assets/big_archive.hpp"
 #include "skate3/assets/create_skater.hpp" // ConfirmPopup
+#include "skate3/assets/hotkeys.hpp"
 #include "skate3/assets/pause_submenus.hpp" // TextEntryPopup
 
 #include <algorithm>
@@ -1239,7 +1240,7 @@ void EditorScreen::quit_or_menu() { // 0x82614E58
 }
 void EditorScreen::demo_list_popup(int page) { // HOST: Load Demo (EditorModel::demo_list / load_demo), five files a page
     const auto labels = model_.demo_list ? model_.demo_list() : std::vector<std::string>{};
-    if (labels.empty()) { open_popup({"ID_COMMON_OK"}, "#No demos yet. F9 starts and saves one, F10 saves the last two minutes.", nullptr, false); return; }
+    if (labels.empty()) { open_popup({"ID_COMMON_OK"}, "#No demos yet. " + assets::hotkey_name(assets::Hotkey::record_clip) + " starts and saves one, " + assets::hotkey_name(assets::Hotkey::save_last_run) + " saves the last two minutes.", nullptr, false); return; }
     constexpr int kPage = 5;
     const int count = static_cast<int>(labels.size()), pages = (count + kPage - 1) / kPage;
     page = ((page % pages) + pages) % pages;

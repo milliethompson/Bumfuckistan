@@ -80,6 +80,9 @@ sticks, the subtype-7 bit), push / steer / brake, the camera basis in effect bef
 unchanged) and an FNV-1a 64 checksum of every board body and skater part after it. `e <tick> teleport ...` rows for teleports
 asked for from outside a tick. `end <ticks>`. About 8 KB a second. Only the inputs: no state track yet (see "Not done").
 
+A reader refuses what no recording has (since 2026-12-28): more than 1,000 `set` lines, more than two days of ticks, a packed part that
+is cut short, unpacks to more than 1 GB or to over a thousand times its size, and a track of more than 524,288 frames.
+
 ### Recording and the clean start
 
 - `lab` is built once; `lab.reset()` restarts `lab.ticks()` at 0. `drop()` / `drop_at(deck)` place the skater; later resets go
@@ -654,9 +657,12 @@ stops its ticks at each and the frame applies it in place of the pad:
 
 The waiting players (party_ghosts: their stand animation, spot, physical skeleton, simulated target near the live skater, the
 shapes handed to the next tick's solve) were stepped once a DRAWN frame with the frame's time; they now step after every tick
-(`party_ghosts_step`, from demo_props_after: live, demo playback and TAS alike), and the frame only draws them (dt 0). While a
-party runs in a playback the file's teleports are not put in (the party asks for its own). The pro swap at a turn
-(`replace_character`) is drawing only and stays per frame. Party Play is no longer tainted.
+(`party_ghosts_step`, from demo_props_after: live, demo playback and TAS alike), and the frame only draws them (dt 0). The pro swap at
+a turn (`replace_character`) is drawing only and stays per frame. Party Play is no longer tainted.
+
+The party's teleports in a playback are the file's, put in on their ticks as every other one; what the re-run party asks for itself does
+nothing (2026-12-27; before, the file's were left out and the party's own used). So a demo stays as it was when a pack's start is
+corrected (Smokey's Challenges 1.2.1 turned four) or Party Play's rule for placing the skater changes.
 
 Render "stuck on the last seconds": with online speed on (the playtest's default) a video frame takes 2.5% more game time (the
 frame accumulator), so a clip fills 2.5% fewer frames than the progress counted (the user's 2776-tick clip: 1355 frames of 1388
@@ -861,7 +867,16 @@ a run cost ten minutes of simulation before its first frame.
   the same but for moving scenery. The five minute one took 15 to 18 s in all instead of 39 to 47 s (the graphics card was busy).
 - How the next leftover would show: "comes out otherwise" in a render's log. Record a run with the move before AND after a marker
   return, compare the per-tick state after the mark in a render and a Validate; the online clip above found the grinds that way.
-- Not tried: hand plants, Skate 1 / 2 / It maps, custom maps. A Party Play clip renders the whole run, by design.
+- Not tried: hand plants, Skate 1 / 2 / It maps, custom maps.
+- **Party Play videos** (2026-12-28, branch party-render-start; before: the whole run): the video shows the party's own screens, which the file does not
+  hold (the spot's arrows, a ready screen, end screens), so a party has to run. It plays the file from the load until the first run is on, then goes on one
+  second before the last mark that is also an LB + Up reset (`clean_start(file, true)`). That reset restarts the whole event, so the party opened a
+  moment ago is where the recorded one was. Events and teleports in between are put in at once; a reset the party cannot take there renders from the load.
+  The whole run-up stays for 1-Up (its reset is the player's run alone, and the rounds, best score and letters before it are in no file) and for two or
+  more players (Spot Battle draws who begins from `Random.GetRandomNumber`, so an event restarted fewer times can begin with another player).
+  Checked on two solo Session Spot clips, each rendered both ways (30 s, 1,704 frames, all 1,742 checksums as recorded): score, timer, trick text, spot list and skater
+  are the same picture by picture. Only the first 10 frames differ (the attempt before fades out a little differently). The later clip took 40 s instead of 139 s.
+  The trick text of the attempt before stays about a second in both: the game does that.
 
 ## Validate checks the clip (2026-12-26, branch verify-run-only; user: "make verify verify the section that is the run instead of the whole demo")
 - **What decides**: the clip's ticks (all of them have a checksum). Before the clip a difference is logged ("DEMO differs from tick N ..., before the
@@ -872,7 +887,7 @@ a run cost ten minutes of simulation before its first frame.
   without marks). All five differed on the clip's first ticks, so nothing starts there.
 - **Marks in Party Play**: the party's teleports (each turn, each LB + Up) are marked and wiped as any other since this change. A check that starts at one
   runs NO party (`demo_started_at`): the file has the round's teleports, holds, rules, bounds and set as events, as for an online round. The re-run
-  party of a run from the load wipes at the same teleports (the mark's tick). A party's render still starts at the load: the video shows the party.
+  party of a run from the load wipes at the same teleports (the mark's tick). A party's render runs one: see "Party Play videos" above.
 - **The false "not verified" at tick 179** ("Vari - Kube Bowl", user: "i know this isnt cheated"): Better Party Play's Cutscenes switch was Off on the
   checking PC and On in the file. `party->cutscenes` was the player's switch AND the file's, so the round skipped its intro, its first teleport came
   140 ticks early and the next checksum was tick 179. `party_cutscenes` is pinned now like the other switches (`demo_party_flags`), and so is Barrier Break

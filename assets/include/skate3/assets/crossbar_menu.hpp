@@ -83,6 +83,7 @@ struct CrossbarFacts {
     bool challenge_active = false;
     // ==== online ==== the online modes (ONLINE_FREESKATE / ONLINE_CHALLENGE): this player hosts the game; a round is under way.
     bool online_host = false, online_round = false;
+    bool online_team = false; // ==== team mode ==== the game is a team challenge or a team lobby: Switch Team in the challenge's lobby, the team title
     // ==== replay editor online ==== Mods > Other "Online Replay Editor": Create > Replay Editor is on in online free roam (not in a round).
     bool online_replay_editor = false;
     // ==== online ==== Host Actions' label: the game is private (Make Session Public) or public (Make Session Private).

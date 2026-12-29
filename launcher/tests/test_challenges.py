@@ -4,6 +4,8 @@ launch puts the enabled pack in the game's challenges folder (and takes it out a
 from __future__ import annotations
 
 import json
+import runpy
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -53,10 +55,11 @@ def test_entries_the_game_cannot_play_are_warnings() -> None:
         {"id": "car_park", "world": "w", "start": {"position": [0, 0, 0]}},
         {"id": "race", "type": "race", "world": "w", "start": {"position": [0, 0, 0]}},
         {"id": "nowhere", "start": {"position": [0, 0, 0]}},
+        {"id": "elsewhere", "world": "//server/w", "start": {"position": [0, 0, 0]}},
         {"id": "no_start", "world": "w"}]}]}
     result = count_challenges(doc)
     assert result.challenges == 2 and result.groups == 1 and result.worlds == ("DIST_University", "SanVanelona")
-    assert len(result.warnings) == 5 and all("leaves it out" in w for w in result.warnings)
+    assert len(result.warnings) == 6 and all("leaves it out" in w for w in result.warnings)
     assert any("nothing" in w or "no challenge" in w for w in count_challenges({"format": 1, "groups": []}).warnings)
 
 
@@ -74,6 +77,13 @@ def test_a_package_the_game_cannot_read_is_refused(tmp_path: Path, doc, raw, mes
 def test_check_challenges_reads_the_file() -> None:
     files = {"mod/challenges.json": json.dumps(GOOD).encode()}
     assert check_challenges({}, list(files), files.__getitem__).challenges == 2
+
+
+def test_the_comp_menu_import_turns_the_player_as_the_game_does() -> None:
+    heading = runpy.run_path(str(Path(__file__).parents[2] / "tools" / "comp_sessions" / "import_comp_menu.py"))["heading"]
+    assert heading((-3.26e-7, -8.74e-8, 0.0), 45.0) == 0.0  # Fantasy, Community, Elementary, Parkade: nothing left of the row, the game faces +Z
+    assert heading((0.0267, 0.9996, 0.0067), 45.0) == 75.91  # an up row: the way it leans
+    assert heading((1.2e26, 0.0, -335872.0), 45.0) == 45.0  # garbage: the start's
 
 
 def test_a_launch_puts_the_enabled_pack_in_the_games_challenges_folder(tmp_path: Path) -> None:
@@ -96,3 +106,8 @@ def test_a_launch_puts_the_enabled_pack_in_the_games_challenges_folder(tmp_path:
     sync_challenges(game, mods, [])
     assert not (folder / "smokeys-challenges").exists()
     assert (folder / "my-challenges" / "info.json").is_file()
+    # nor made by a pack of that name, which the next launch would replace or remove with the player's challenges in it
+    shutil.copytree(mods / "smokeys-challenges", mods / "my-challenges")
+    shutil.rmtree(folder / "my-challenges")
+    assert sync_challenges(game, mods, [("my-challenges", "1.0.0")]).blocked == ("my-challenges",)
+    assert not (folder / "my-challenges").exists()

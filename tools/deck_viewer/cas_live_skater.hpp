@@ -9,6 +9,7 @@
 #include "skate3/assets/cas_parts.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/assets/cas_surface_tattoo.hpp"
+#include "skate3/assets/create_skater.hpp"
 #include "skate3/assets/local_cas_graphics.hpp"
 #include "skate3/assets/custom_cosmetics.hpp"
 #include "skate3/assets/full_character.hpp"
@@ -118,8 +119,18 @@ public:
         if (png) k.local_png = f[8], k.file_revision = f[9];
         return k;
     }
+    // ==== look limits ==== what one look may hold, whoever wrote it (another player's and a demo's come through parse() too): what Edit
+    // Skater can make is inside it. The stamps: 16 on each of the five zones' parts and on the skin a shaped top leaves bare
+    static constexpr std::size_t parts_most = 64, stamps_most = 6 * assets::item_pictures_most;
+    static float within(float v, float lo, float hi) { return std::min(hi, std::max(lo, v)); } // (in this order a broken number is `lo`)
     static Request parse(std::string_view profile) {
         Request r;
+        std::size_t stamped = 0;
+        const auto colour = [](const std::string& text, std::array<float, 3>& c) {
+            const bool read = sscanf_s(text.c_str(), "%f,%f,%f", &c[0], &c[1], &c[2]) == 3;
+            for (auto& v : c) v = within(v, 0.f, 8.f);
+            return read;
+        };
         std::istringstream in{std::string(profile)};
         std::ostringstream key, shape;
         bool gripped = false;
@@ -129,16 +140,18 @@ public:
             std::istringstream cells(line);
             for (std::string c; std::getline(cells, c, '\t');) f.push_back(c);
             if (f.empty()) continue;
-            if (f[0] == "select" && f.size() >= 4) { r.parts.push_back({f[1], hex(f[2]), hex(f[3])}); key << line << '\n'; shape << line << '\n'; }
-            else if (f[0] == "scalar" && f.size() >= 3 && f[1].starts_with("morphs.")) {
+            if (f[0] == "select" && f.size() >= 4) { // a part a slot, the slots the game's own
+                if (r.parts.size() >= parts_most || !assets::cac::is_slot_name(f[1]) || std::any_of(r.parts.begin(), r.parts.end(), [&](const auto& p) { return p.slot == f[1]; })) continue;
+                r.parts.push_back({f[1], hex(f[2]), hex(f[3])}); key << line << '\n'; shape << line << '\n';
+            } else if (f[0] == "scalar" && f.size() >= 3 && f[1].starts_with("morphs.")) {
                 const auto name = f[1].substr(7);
-                const float v = std::stof(f[2]);
+                const float v = within(std::stof(f[2]), -1.f, 2.f); // (cac_morph_params: 0 to 0.5)
                 r.morphs.targets[name] = v;
                 if (name == "fat") r.morphs.fat = v;
                 if (name == "thin") r.morphs.thin = v;
             } else if (f[0] == "tint" && f.size() >= 4 && f[1].starts_with("Face")) { // ==== face hair ==== a change rebuilds the head's maps
                 std::array<float, 3> c{};
-                if (sscanf_s(f[2].c_str(), "%f,%f,%f", &c[0], &c[1], &c[2]) == 3) {
+                if (colour(f[2], c)) {
                     if (f[1] == "FaceBrow") r.face.brow = c;
                     else if (f[1] == "FaceBeard") r.face.beard = c; // (user 2026-12-10) the game's beard in a colour of its own
                     else if (f[1].starts_with("FaceHair_") && assets::find_face_hair_style(f[1].substr(9))) { r.face.style = f[1].substr(9); r.face.style_colour = c; }
@@ -176,7 +189,7 @@ public:
                 key << line << '\n'; shape << f[1] << ' ' << f[2] << ' ' << f[8] << ' ' << f[9] << '\n'; // (moved: painted again in place, retinted)
             } else if (f[0] == "tint" && f.size() >= 4) {
                 auto& t = r.tints[f[1]];
-                for (int k = 0; k < 2; ++k) sscanf_s(f[2 + k].c_str(), "%f,%f,%f", &t[k][0], &t[k][1], &t[k][2]);
+                for (std::size_t k = 0; k < 2; ++k) colour(f[2 + k], t[k]);
                 if (f.size() >= 5 && f[4] == "whole") {
                     r.whole[f[1]] = true; // ==== hex colours ==== (CasSession's profile text)
                     if (f[1] == "Hair") shape << "HairWhole\n"; // ==== marquee items ==== its map is greyed (material()): a rebuild
@@ -189,18 +202,19 @@ public:
                 }
             } else if ((f[0] == "stamp" && f.size() >= 8) || (f[0] == "stamp_png" && f.size() >= 10)) {
                 Request::Stamp read{hex(f[2]), {std::stof(f[3]), std::stof(f[4]), std::stof(f[5]), std::stof(f[6])}, std::stoi(f[7]), {}, {}};
+                if (read.zone < 0 || read.zone > 4 || ++stamped > stamps_most) continue;
                 if (f[0] == "stamp_png") { read.local_png = f[8]; read.file_revision = f[9]; }
                 // ==== tattoos ==== (HOST) the last stamp line of a part is its stamp; an earlier one of the same zone is another tattoo or
                 // graphic there (CasSession::profile_text writes a zone's others first)
                 if (const auto had = r.stamps.find(f[1]); had != r.stamps.end() && had->second.zone == read.zone)
-                    r.tattoos[f[1]].push_back(std::move(had->second));
+                    if (auto& others = r.tattoos[f[1]]; others.size() + 1 < assets::item_pictures_most) others.push_back(std::move(had->second));
                 auto& stamp = r.stamps[f[1]];
                 stamp = std::move(read);
                 static const bool trace_stamps = [] { char* e = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&e, &n, "SKATE3_CAS_TRACE") == 0 && e; std::free(e); return on; }();
                 if (trace_stamps) std::cout << "CAS_TRACE stamp " << f[1] << " material " << f[2] << " zone " << f[7] << '\n'; // diagnostic: which part a stamp decorates
                 key << line << '\n'; shape << line << '\n';
             } else if (f[0] == "male" && f.size() >= 2) { r.male = f[1] != "0"; key << line << '\n'; shape << line << '\n'; }
-            else if (f[0] == "skin" && f.size() >= 4) { r.skins[f[1]] = {hex(f[2]), hex(f[3])}; key << line << '\n'; shape << line << '\n'; }
+            else if (f[0] == "skin" && f.size() >= 4 && f[1] == "OuterTorso") { r.skins[f[1]] = {hex(f[2]), hex(f[3])}; key << line << '\n'; shape << line << '\n'; }
             else if (f[0] == "character" && f.size() >= 2) { // ==== full characters ==== (HOST) the skater is this character's glb
                 if (const auto id = assets::parse_full_character(f[1])) { r.character = *id; key << line << '\n'; shape << line << '\n'; }
             }
@@ -434,6 +448,16 @@ public:
             return true;
         } catch (const std::exception& e) { std::cout << "CAS save failed: " << e.what() << '\n'; return false; }
     }
+    // The surface of all its triangles in m2 (17 real skaters: 4.3 at most). Another player's with many times that is drawn over itself.
+    static double surface(const assets::SkaterModel& m) {
+        double out = 0;
+        for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+            const float *a = m.vertices[m.indices[t]].position, *b = m.vertices[m.indices[t + 1]].position, *c = m.vertices[m.indices[t + 2]].position;
+            const double u[3]{double(b[0]) - a[0], double(b[1]) - a[1], double(b[2]) - a[2]}, v[3]{double(c[0]) - a[0], double(c[1]) - a[1], double(c[2]) - a[2]};
+            out += .5 * std::hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
+        }
+        return out;
+    }
     // ==== moving grip ==== (user 2026-12-13: "after loading into a game after setting your griptape to a gif it doesnt actually start
     // updating, until youve actually gone into edit skater and back out") a skater played from its cached build has its grip's painted
     // video named in its maps, but only a build registers that name's painter (grip_map): this registers it without building the rest.
@@ -443,6 +467,7 @@ public:
     }
     void register_moving_maps(const Request& r) {
         if (!ready() || !plays_moving_map(r)) return;
+        const Running running(this);
         for (const auto& p : r.parts)
             if (r.textures.contains(p.slot) || (p.slot == "SkateBoard" && plays_grip(r))) try {
                 const auto g = geometry(p);
@@ -459,6 +484,7 @@ public:
     struct BoardParts { std::vector<assets::CasPartGeometry> parts; std::vector<std::pair<std::string, assets::SkateTexture>> albedo; };
     BoardParts board_parts(const Request& r) {
         if (!ready()) throw std::runtime_error("no Create-A-Skater data");
+        const Running running(this);
         auto order = r.parts;
         std::sort(order.begin(), order.end(), [](const Request::Part& a, const Request::Part& b) { return a.slot < b.slot; });
         BoardParts out;
@@ -483,6 +509,7 @@ public:
     struct PuppetBoard { BoardParts parts; std::vector<assets::MaterialMap> maps; };
     PuppetBoard board_for_puppet(const Request& r, std::shared_ptr<const assets::CasDb> with = nullptr) {
         if (!ready()) throw std::runtime_error("no Create-A-Skater data");
+        const Running running(this);
         struct Use {
             const assets::CasDb* before;
             explicit Use(const assets::CasDb* db) : before(build_db_) { if (db) build_db_ = db; }
@@ -736,7 +763,7 @@ private:
         const bool female_part = model->second.attribute("Gender") == "female";
         // ==== waists ==== (2026-12-25) and trousers of either game that have none (Skate 2's pros'): on a fat skater the belly hung over them like a hat
         const bool shapeless = std::none_of(g->morphs.begin(), g->morphs.end(), [](const auto& t) { return t.name.starts_with("fat") || t.name.starts_with("thin"); });
-        if ((assets::foreign_model_source(p.asset) == assets::CosmeticSource::skate1 && (p.slot == "Pants" || p.slot == "Belt")) || (other_game(p.asset) && p.slot == "Pants" && shapeless)) {
+        if ((assets::foreign_model_source(p.asset) == assets::CosmeticSource::skate1 && (p.slot == "Pants" || p.slot.starts_with("Belt"))) || (other_game(p.asset) && p.slot == "Pants" && shapeless)) {
             std::string pants;
             if (const auto* body = pants_body(female_part, &pants)) {
                 const auto n = assets::transfer_morphs(*g, *body, pants);
@@ -920,14 +947,14 @@ private:
         std::shared_ptr<const assets::CasPartMaterial> material;
         std::vector<Request::Ink> look;
         std::vector<assets::CasSkinInk> ink;                        // `look` with its sheets
-        const assets::CasPartGeometry* geometry = nullptr;          // (kept for the whole session, as ink_surfaces_ says)
+        const assets::CasPartGeometry* geometry = nullptr;          // (geometry_'s: trim_caches() drops both together)
         std::vector<float> shape;                                   // ink_shape() it was painted on
         std::optional<assets::SkateTexture> painted_hair, overlay;  // the head's (cas_ink_chart)
         bool native = false, inked = false, coloured = false;       // it has a native bank / ink chart / colour chart
         bool on_show = false;                                       // a part of the last build
     };
     std::map<std::string, InkedPart> inked_;
-    bool ink_on_show_ = false; // the last build of the set finished: inked_ is the shown skater's
+    std::atomic<bool> ink_on_show_ = false; // the last build of the set finished: inked_ is the shown skater's
     // A tattoo's sheet: a picture of the player's, else the Misc material's decal (empty, and drawn nowhere, when it cannot be read). Shared
     // by every place and part that wears it (2048 x 2048, 16 MB each): the game's by the texture cache, a player's while anything holds it.
     std::map<std::string, std::weak_ptr<const assets::SkateTexture>> ink_pictures_;
@@ -959,8 +986,8 @@ private:
         for (const auto& k : look) out.push_back({{{}, k.placement, k.zone, !k.local_png.empty()}, k.location, ink_sheet(k)});
         return out;
     }
-    // The skin the tattoos are laid on, made once per part shape (geometry_ and skins_ keep theirs for the whole session); null for a mesh
-    // that cannot be painted.
+    // The skin the tattoos are laid on, made once per part shape, by the address of geometry_'s or skins_'s (trim_caches() drops them all
+    // together); null for a mesh that cannot be painted.
     std::map<const assets::CasPartGeometry*, std::shared_ptr<const assets::CasSurface>> ink_surfaces_;
     std::shared_ptr<const assets::CasSurface> bare_ink_surface(const assets::CasPartGeometry& g) {
         {
@@ -1000,6 +1027,8 @@ private:
         out.key = r.key;
         out.revision = r.revision;
         auto& patches = out.repaint.emplace();
+        const Running running(this);
+        if (!ink_on_show_) throw NotInPlace{r}; // (its shapes were dropped since repaints(): trim_caches())
         ink_on_show_ = false; // (until every part is painted: a whole build follows one given up, repaints())
         auto parts = r.parts;
         for (const auto& [slot, sk] : r.skins) parts.push_back({slot + "Skin", sk.asset, sk.material});
@@ -1558,12 +1587,8 @@ private:
                     in.textures.emplace_back("alpha", std::move(mask));
                 }
             } else {
-                // a cloth's gloss: Skate 1's specular mask (no map: Skate 3's cloth average, 34 of 255)
                 for (auto& [channel, t] : in.textures)
-                    if (channel == "diffuse") {
-                        if (gloss) assets::skate1_gloss_to_diffuse_alpha(t, *gloss);
-                        else for (std::size_t i = 3; i < t.rgba.size(); i += 4) t.rgba[i] = 34;
-                    }
+                    if (channel == "diffuse") assets::skate1_cloth_gloss(t, gloss ? &*gloss : nullptr);
             }
         }
         // ==== marquee items ==== a marquee deck's atlas (deck, trucks and wheels of one mesh) laid out as Skate 3's deck map for the board
@@ -1696,18 +1721,20 @@ private:
             return std::nullopt;
         }
     }
+    // ==== skater setups ==== one more job that reads the caches is running: trim_caches() drops nothing while there is another
+    struct Running {
+        CasLiveSkater* self;
+        explicit Running(CasLiveSkater* s) : self(s) { std::lock_guard lock(self->cache_mutex_); ++self->builds_running_; }
+        Running(const Running&) = delete;
+        ~Running() { std::lock_guard lock(self->cache_mutex_); --self->builds_running_; }
+    };
     Built build(const Request& r, const Request* remember, bool puppet = false) {
-        // ==== skater setups ==== this build's number (what it uses is marked with it) and one more build running (trim_caches)
-        std::uint64_t generation = 0;
+        const Running running(this);
+        std::uint64_t generation = 0; // ==== skater setups ==== this build's number (what it uses is marked with it: trim_caches)
         {
             std::lock_guard lock(cache_mutex_);
             generation = ++cache_generation_;
-            ++builds_running_;
         }
-        struct Running {
-            CasLiveSkater* self;
-            ~Running() { std::lock_guard lock(self->cache_mutex_); --self->builds_running_; }
-        } running{this};
         if (remember) { // ==== tattoos ==== (inked_: the parts this build makes or takes again)
             ink_on_show_ = false;
             for (auto& [slot, e] : inked_) e.on_show = false;
@@ -2074,21 +2101,25 @@ private:
         // Skate 1's trousers, and any on their bodies: a bare torso is tucked into them (assets::tuck_torso) and their waistband gets an
         // inside; under a top they are pressed in under it, and a top that ends above them goes on down into them. A belt lies just
         // outside the trousers, bends with them and goes under the top with them. By the shapes worn; the last few dozen results are kept
+        const auto stiff_belt = [&](std::size_t i) { // (a wallet chain has cloth of its own, or is draped over the clothes below; a pack's stiff belt goes with the others)
+            if (!raw_part[i]->slot.starts_with("Belt")) return false;
+            const auto shape = assets::custom_cosmetic_shape(raw_part[i]->asset, raw_part[i]->material);
+            return !shape || !(shape->cloth > 0.f || shape->over_clothes);
+        };
         if (raw_part.size() == raw.size() && only_slots.empty()) {
-            std::ptrdiff_t legs = -1, chest = -1, inner = -1, belt = -1, arms = -1, leg = -1;
+            std::ptrdiff_t legs = -1, chest = -1, inner = -1, arms = -1, leg = -1;
+            std::vector<std::ptrdiff_t> belts; // ==== multi-select ==== in the order they were put on
             for (std::size_t i = 0; i < raw.size(); ++i) {
                 const auto& slot = raw_part[i]->slot;
                 if (slot == "Pants") legs = static_cast<std::ptrdiff_t>(i);
                 else if (slot == "OuterTorso") chest = static_cast<std::ptrdiff_t>(i);
                 else if (slot == "InnerTorso") inner = static_cast<std::ptrdiff_t>(i);
-                else if (slot == "Belt") belt = static_cast<std::ptrdiff_t>(i);
+                else if (stiff_belt(i)) belts.push_back(static_cast<std::ptrdiff_t>(i));
                 else if (slot == "Arm") arms = static_cast<std::ptrdiff_t>(i);
                 else if (slot == "Leg") leg = static_cast<std::ptrdiff_t>(i);
             }
             const auto pack_shape = [&](std::ptrdiff_t i) { return i >= 0 && assets::custom_cosmetic_shape(raw_part[static_cast<std::size_t>(i)]->asset, raw_part[static_cast<std::size_t>(i)]->material).has_value(); };
             const auto theirs = [&](std::ptrdiff_t i) { return i >= 0 && !pack_shape(i) && other_game(raw_part[static_cast<std::size_t>(i)]->asset); }; // (a pack's own mesh made from one of theirs keeps its maker's shape)
-            if (belt >= 0) // (a wallet chain has cloth of its own, or is draped over the clothes below; a pack's stiff belt goes with the others)
-                if (const auto shape = assets::custom_cosmetic_shape(raw_part[static_cast<std::size_t>(belt)]->asset, raw_part[static_cast<std::size_t>(belt)]->material); shape && (shape->cloth > 0.f || shape->over_clothes)) belt = -1;
             // `change` on a copy of that part, once per what it was made from; it says how much it changed (0: the part stays as it was)
             const auto refit = [&](std::ptrdiff_t at, std::string key, std::initializer_list<std::ptrdiff_t> with, const auto& change) {
                 const auto i = static_cast<std::size_t>(at);
@@ -2120,7 +2151,7 @@ private:
             const bool wide = legs >= 0 && chest >= 0 && !theirs(legs) && is_marquee(raw_part[static_cast<std::size_t>(legs)]->asset) && !raw_part[static_cast<std::size_t>(legs)]->female &&
                               !pack_shape(chest) && assets::foreign_model_source(raw_part[static_cast<std::size_t>(chest)]->asset) == assets::CosmeticSource::skate1 &&
                               pants_body(false) && assets::measure_garment_excess(*raw[static_cast<std::size_t>(legs)], *pants_body(false), true) < 0.06f; // (not Big Black's, 10 cm: pressed, they bulged)
-            const auto* const jeans = legs >= 0 && (theirs(legs) || belt >= 0 || wide) ? pants_body(raw_part[static_cast<std::size_t>(legs)]->female) : nullptr;
+            const auto* const jeans = legs >= 0 && (theirs(legs) || !belts.empty() || wide) ? pants_body(raw_part[static_cast<std::size_t>(legs)]->female) : nullptr;
             const std::array<const assets::CasPartGeometry*, 2> tops{chest >= 0 && skin < 0 ? raw[static_cast<std::size_t>(chest)] : nullptr, inner >= 0 ? raw[static_cast<std::size_t>(inner)] : nullptr};
             const bool bends = jeans && legs >= 0 && theirs(legs) && !(raw_part[static_cast<std::size_t>(legs)]->body == assets::CosmeticSource::skate1 && chest >= 0 && assets::foreign_model_source(raw_part[static_cast<std::size_t>(chest)]->asset) == assets::CosmeticSource::skate1); // (Skate 1's top or torso on its own body was made for them)
             const auto pair = legs >= 0 ? cdb()->models.find(raw_part[static_cast<std::size_t>(legs)]->asset) : cdb()->models.end();
@@ -2154,11 +2185,17 @@ private:
                 return changed;
             });
             if (ours) refit(legs, "waist", {skin}, [&](auto& g) { return (bends ? assets::waist_weights(g, *jeans, true, bend) : 0) + assets::widen_waist(g, *raw[static_cast<std::size_t>(skin)]); });
-            if (legs >= 0 && belt >= 0) {
+            for (std::size_t k = 0; legs >= 0 && k < belts.size(); ++k) {
+                const auto belt = belts[k];
                 // (Skate 2's John Cardiel: his boxers are one piece of mesh with the jeans, the belt went up onto them)
                 const bool raise = pair == cdb()->models.end() || pair->second.name != "john_cardiel__pants";
                 refit(belt, "belt", {legs}, [&](auto& g) { return assets::belt_on(g, *raw[static_cast<std::size_t>(legs)], raise); });
-                if (skin < 0) refit(belt, "belt_under", {chest, inner}, [&](auto& g) { return assets::press_under(g, tops, jeans, 0.002f); });
+                const auto over = belts.size() - 1 - k; // (3 mm further in for each belt over this one: pressed to one outline they showed through each other)
+                if (skin < 0) refit(belt, "belt_under" + std::to_string(over), {chest, inner}, [&](auto& g) { return assets::press_under(g, tops, jeans, 0.002f + 0.003f * static_cast<float>(over)); });
+                if (k) refit(belt, "belt_over", {belts[k - 1]}, [&](auto& g) { // ==== multi-select ==== outside the one put on before it
+                    const auto fit = assets::fit_garment_layered(g, std::array<const assets::CasPartGeometry*, 1>{raw[static_cast<std::size_t>(belts[k - 1])]}, 0.04f, 0.09f); // (P: at the default its buckle crumpled over the first one's)
+                    return fit.base + fit.fat + fit.thin;
+                });
             }
             if (ours) refit(skin, "torso", {legs}, [&](auto& g) { return assets::tuck_torso(g, *raw[static_cast<std::size_t>(legs)]); });
             else if (legs >= 0 && chest >= 0 && inner < 0 && skin < 0 && theirs(legs) && !pack_shape(chest)) refit(chest, "hem", {legs}, [&](auto& g) { return assets::close_hem(g, *raw[static_cast<std::size_t>(legs)]); }); // (an open jacket's undershirt goes down into them)
@@ -2171,7 +2208,7 @@ private:
             std::vector<const assets::CasPartGeometry*> clothes;
             std::string worn;
             for (std::size_t j = 0; j < raw.size() && j < raw_part.size(); ++j)
-                if (raw[j]->slot == "OuterTorso" || raw[j]->slot == "InnerTorso" || raw[j]->slot == "Pants") {
+                if (raw[j]->slot == "OuterTorso" || raw[j]->slot == "InnerTorso" || raw[j]->slot == "Pants" || stiff_belt(j)) { // (a chain over the belt worn with it)
                     clothes.push_back(raw[j]);
                     worn += ' ' + std::to_string(raw_part[j]->asset) + ':' + std::to_string(raw_part[j]->material);
                 }
@@ -2348,7 +2385,7 @@ private:
                                 kept = waists_.emplace(pair, Waist{tucked, {bare, *trousers}}).first->second.shape;
                             }
                             bare = kept;
-                            std::erase_if(others, [](const auto* g) { return g->slot == "Pants" || g->slot == "Belt"; });
+                            std::erase_if(others, [](const auto* g) { return g->slot == "Pants" || g->slot.starts_with("Belt"); });
                         }
                     skin = std::make_shared<assets::CasPartGeometry>(assets::build_custom_cosmetic_skin(*bare, **garment, others, slot));
                     std::cout << "CUSTOM_COSMETICS " << slot << ": the body's skin it leaves bare, " << skin->model.indices.size() / 3 << " of "
@@ -2407,12 +2444,18 @@ private:
     // long list grew the process by gigabytes. After a build, while it is the only one running (texture() hands out references into
     // the cache), what no build since this one's start used is dropped, the least recently used first, until the two caches hold at
     // most the budget (SKATE3_CAS_CACHE_MB, default 512, 0 = no limit). A dropped item is decoded / built again when worn.
-    // The part shapes (geometry_) stay: a pack mesh takes the joints it lacks from the shapes read so far. SKATE3_CAS_CACHE_LOG=1 logs
-    // the caches' size after every build.
+    // The part shapes (geometry_ and those fitted from them) stay up to half as much more: a pack mesh takes the joints it lacks from the
+    // shapes read so far. Past it they go all at once, since some name others by their address; the skater on show keeps its own.
+    // SKATE3_CAS_CACHE_LOG=1 logs the caches' size after every build.
     static std::uint64_t texture_bytes(const assets::SkateTexture& t) { return t.rgba.size() + (t.original ? t.original->data.size() : 0u); }
     static std::uint64_t material_bytes(const assets::CasPartMaterial& m) {
         std::uint64_t n = texture_bytes(m.albedo);
         for (const auto& map : m.maps) n += texture_bytes(map.texture);
+        return n;
+    }
+    static std::uint64_t shape_bytes(const assets::CasPartGeometry& g) {
+        std::uint64_t n = g.model.vertices.size() * sizeof(assets::SkateVertex) + g.model.indices.size() * sizeof(std::uint32_t);
+        for (const auto& target : g.morphs) n += target.position.size() * sizeof(target.position[0]);
         return n;
     }
     static std::uint64_t cache_budget_bytes() {
@@ -2429,8 +2472,23 @@ private:
     void trim_caches(std::uint64_t generation) {
         static const bool log = [] { char* e = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&e, &n, "SKATE3_CAS_CACHE_LOG") == 0 && e && *e == '1'; std::free(e); return on; }();
         const auto budget = cache_budget_bytes();
-        std::lock_guard lock(cache_mutex_);
+        std::scoped_lock lock(shown_mutex_, cache_mutex_); // (retinted() reads the caches under the first)
         if (builds_running_ != 1) return; // another build may hold a texture() reference
+        if (textured_.size() > 32) textured_.clear(); // (more than a skater has: painted again when a colour changes)
+        std::uint64_t shapes = 0;
+        for (const auto* kept : {&geometry_, &skins_, &own_torsos_, &under_trimmed_, &arms_trimmed_})
+            for (const auto& [name, g] : *kept) shapes += g ? shape_bytes(*g) : 0;
+        for (const auto& [model, g] : under_) shapes += shape_bytes(*g);
+        for (const auto& [name, w] : waists_) shapes += shape_bytes(*w.shape);
+        if (budget && shapes > budget / 2) {
+            for (auto* kept : {&geometry_, &skins_, &own_torsos_, &under_trimmed_, &arms_trimmed_}) kept->clear();
+            under_.clear();
+            waists_.clear();
+            ink_surfaces_.clear();
+            inked_.clear();
+            ink_on_show_ = false; // (the next tattoo moved builds the skater whole)
+            std::cout << "CAS_CACHE dropped the part shapes (" << (shapes >> 20) << " MB): read again when worn\n";
+        }
         struct Entry { std::uint64_t used, bytes; const std::string* material; std::uint64_t texture; };
         std::vector<Entry> old;
         std::uint64_t total = 0;
@@ -2447,7 +2505,7 @@ private:
             if (used == texture_used_.end() || used->second < generation) old.push_back({used == texture_used_.end() ? 0u : used->second, bytes, nullptr, id});
         }
         if (log) std::cout << "CAS_CACHE " << materials_.size() << " materials + " << textures_.size() << " textures = " << (total >> 20) << " MB (budget "
-                           << (budget ? std::to_string(budget >> 20) + " MB" : std::string("none")) << ", " << geometry_.size() << " part shapes kept)\n";
+                           << (budget ? std::to_string(budget >> 20) + " MB" : std::string("none")) << ", " << geometry_.size() << " part shapes kept, " << (shapes >> 20) << " MB with the fitted ones)\n";
         if (!budget || total <= budget) return;
         std::sort(old.begin(), old.end(), [](const Entry& a, const Entry& b) { return a.used < b.used; });
         std::size_t materials = 0, textures = 0;

@@ -484,6 +484,10 @@ Paths ensure(const fs::path& game_big_dir, const fs::path& root, std::ostream& l
         return skate3::io::is_regular_file(dir / "manifest.txt", ec) && read_text(dir / "manifest.txt") == manifest;
     };
     if (current(root)) return paths(root);
+    // An old cache's folder is emptied for the new one: never a folder with something else in it. (stock: an emptying that was cut off)
+    if (std::error_code ec; skate3::io::exists(root, ec) && skate3::io::directory_iterator(root, ec) != skate3::io::directory_iterator() &&
+                            !skate3::io::exists(root / "manifest.txt", ec) && !skate3::io::exists(root / "stock", ec))
+        throw std::runtime_error(root.string() + " holds other files: the cache needs a folder of its own");
 
     const auto started = std::chrono::steady_clock::now();
     log << "RETAIL_CACHE building " << root.string() << " from " << game_big_dir.string() << '\n';

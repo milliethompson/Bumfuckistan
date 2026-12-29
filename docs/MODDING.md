@@ -17,7 +17,7 @@ carry over.
 | Clean Replays | `clean-replays` | `clean_replays` | Hides the Show LS prompt and the optional FPS counter while the replay controls are hidden. Click the left stick again to show the controls. |
 | Custom Challenges | `custom-challenges` | `custom_challenges` | The challenges of the challenge packs you install (a `challenges` .sce in the launcher, e.g. `Smokeys Challenges.sce`: the comp menu's sessions by Smokey and Wispp) in SinglePlayer > Party Play, each pack's games under its name, played on the game's own rules at their spots with their turn times. Off: Party Play lists only the game's own challenges. See [Custom Challenges](#custom-challenges). |
 | Custom Font | `custom-font` | `custom_font` | Any font for the game's text: menus, the HUD, popups and the names over skaters. Drop a `.ttf`, `.otf`, `.ttc`, `.otc`, `.woff` or `.woff2` file on the game window (it is copied into the fonts folder and becomes the body font) or put it in `gamedata\fonts`. Its page picks a Body Font, a Title Font (the big headings: Same as Body, Game Font or another font) and the HUD and menu text sizes (50 % to 150 %). With the Game Font and 100 % it changes nothing. See [Custom Font](#custom-font). |
-| Custom Logos | `custom-logos` | `custom_logos` | Your own PNG, JPEG, GIF and MP4 graphics in Edit Skater (Merchandise > Add Team Logo > Custom Logos): drop them on the game window while Edit Skater is open. GIFs and MP4s play (an AV1 MP4 needs Windows' free AV1 Video Extension); the extra tattoos and graphics of a place and the face and hand tattoos show their first frame, and of several on one item or on the grip only the top one plays. The pictures are also tattoos (Body Modification > Upper / Lower Body, Face or Hand Tattoo > Custom Tattoos; a picture dropped there opens that list), and other Community Edition players online see them on your clothes, tattoos, deck and grip (sent as custom items; other players ride their own board). A picture dropped while an item list, Edit Clothing or Hair is open goes on that item, where you place it ([Custom textures](#custom-textures)). Adds Control Settings > Mouse Lock: the cursor is hidden while you skate, and a click keeps it inside the window (Alt+Tab lets it go). |
+| Custom Logos | `custom-logos` | `custom_logos` | Your own PNG, JPEG, GIF and MP4 graphics in Edit Skater (Merchandise > Add Team Logo > Custom Logos): drop them on the game window while Edit Skater is open. GIFs and MP4s play (an AV1 MP4 needs Windows' free AV1 Video Extension); the extra tattoos and graphics of a place and the face and hand tattoos show their first frame, and of several on one item or on the grip only the top one plays. The pictures are also tattoos (Body Modification > Upper / Lower Body, Face or Hand Tattoo > Custom Tattoos; a picture dropped there opens that list), and other Community Edition players online see them on your clothes, tattoos, deck and grip (sent as custom items; other players ride their own board). A picture dropped while an item list, Edit Clothing or Hair is open goes on that item, where you place it ([Custom textures](#custom-textures)). Adds Control Settings > Mouse Lock: the cursor is hidden while you skate, and a click keeps it inside the window (Alt+Tab lets it go). Off: no custom logos on anyone, at once: not on you, not on the other players online (their pictures are not downloaded either), and they see you without yours. Your skater keeps them for when it is on again; teammates you called change at the next map. |
 | Custom Music | `custom-music` | `custom_music` | Your own songs in the game's Music Player: put `.mp3`, `.flac`, `.ogg`, `.wav`, `.aiff` files (and `.m4a` / `.wma` / `.opus` / others through Windows' codecs) in `gamedata\music` (subfolders count; a checkout's game: `local\music`, or `--music-dir DIR`). They are listed beside the retail soundtrack with their embedded tags for song, artist and album (else the file name, `Artist - Title.mp3`). Y in the Music Player filters all / retail / custom, Tab searches names and artists. Off: only the retail soundtrack. See [Custom Music](#custom-music). |
 | Graphics Overhaul | `graphics-overhaul` | `graphics_overhaul` | Dynamic lighting and shadows, live reflections (with a real sea at the harbours: waves, sun glitter, foam along the walls and round the pilings, light rippling on the pier's underside), skin that scatters light, challenge arrows as glowing neon tubes, custom HDRI skies (drop an `.hdr` or `.exr` on the window), street lamps that light up at night with a lamp and spotlight editor, fog and light bloom. Its Water page can turn its water off entirely (Water Shader) for the game's own. Its Presets page comes with fifteen looks built in: by day Sunny Day, Bright Morning, Big Sky, Overcast, Golden Hour, Misty Dawn (soft mist), Summer Haze (warm and hazy), Autumn Evening, Cherry Blossom (pink trees under a blue sky) and Winter Day (snow on the trees); by night Moonlit Night, Red Night, Purple Night, Blue Hour (deep blue sky, warm lamps) and Driiftys Look. All of them use God Rays and leave Sun Rays off; Sun Rays is still its own setting on the Light Rays page. The skies are Poly Haven CC0 (credits in `docs/licenses/PolyHaven-HDRIs-CC0.txt`); loading a look copies its sky into your skies folder. |
 | HUD Colours | `hud-colours` | `hud_colours` | Customizes HUD and menu text colour, glow colour, and glow strength. Pause-menu icons and trick metric strips use the glow swatch, and so do the SWITCH / FAKIE word beside the trick-score badge, the arrows either side of a setting's value and the segments of the sliders (Audio Settings, Edit Skater's Trucks and Wheels). The Mods > Other page follows both swatches too (its text, glow and arrows). The blue challenge arrows and race markers in the world take the glow colour (or the text colour when only that is picked). The online and Party Play HUD (the leaderboard's frame, the score-to-beat bars, the S.K.A.T.E. panels), the Hall of Meat bail score and the replay editor (its button chips, bottom bar and playhead) turn their blue artwork into the glow colour; player and team colours, button pictures and the replay editor's camera colours stay as they are. Press A on HUD Text Colour or HUD Glow Colour to type a hex code (#RRGGBB or #RGB) instead of a preset; Left / Right still step the presets. **Online Name Colour Boxes** opens a page with Player 1 to Player 8 (the online lobby's eight slots) and, beside it, the online leaderboard with all eight players: each player's colour box beside their name is Retail (the game's colour), Transparent (no box) or a colour (A types a hex code), shown on the leaderboard as you change it. Only on your screen, online only (Party Play keeps the game's colours). |
@@ -97,7 +97,7 @@ show it), **A** steps to the next value, **B** goes back.
 | Input Delay | `input_delay_ms` | at once: the game reads every controller this many ms late, in 1 ms steps (Off, 1, 2 ... 500 ms); the game reads the pad once a tick (about 17 ms), so it plays as the nearest whole tick |
 | Online Speed | `online_speed` | at once |
 | Online Physics | `online_physics` | at once: in an online game or Party Play your skater uses the real game's online physics (25 solver passes instead of 50, your own arms and legs never hit each other, skaters and riding boards pass through each other, off your board you pass through a loose board, at most 80 ground contacts); off = the offline physics there too. On by default |
-| Custom Meshes | `online_custom_meshes` | the next look a player sends: off, other players' full characters show as the default skater (their files are not even fetched) and their custom items with a mesh of their own as the game's own item; custom pictures still show |
+| Custom Meshes | `online_custom_meshes` | the next look a player sends: off, other players' full characters show as the default skater (their files are not even fetched) and their custom items with a mesh of their own as the game's own item; custom pictures still show. To switch off everything custom, use the online Player List: its last row, **All Custom Textures**, is for everyone (kept in config.ini as `online_custom_textures`), and **Custom Textures** in a player's own menu for that player, until you close the game |
 | 1.0 Bounce Pop | `v10_bounce_pop` | at once (F5 does the same in play) |
 | Barrier Break | `skate_barrier_break` | at once (the next challenge) |
 | Skate Out of Bounds | `skate_out_of_bounds` | at once: out-of-bounds ground no longer teleports you back and grass no longer makes you bail; online only with Online Free Roam, in free skate |
@@ -142,6 +142,7 @@ LB / RB go to another tab, up / down to another setting, left / right change it 
 | Graphics | Performance Mode | `performance_mode` | at once, but for the anti-aliasing it draws without: next start |
 | | Anti-Aliasing | `msaa` | next map; greyed out under Performance Mode |
 | | Colour Grade | `colour_grade` | at once |
+| | Classic Effects | `classic_effects` | at once: Skate 1's and Skate 2's maps with their own game's screen effects, see [Classic Look](#classic-look) |
 | | Vulkan Version | `vulkan` | next start |
 | Frame Rate | Frame Rate Cap | `max_fps` | at once (Off = no cap; F3 still switches a cap off and on) |
 | | VSync | `vsync` | at once |
@@ -534,7 +535,8 @@ those games are set up).
 <a id="custom-textures"></a>**A picture on one item, without a pack.** With Custom Logos on, drop a PNG, JPEG, GIF or MP4 on an item in one of Edit Skater's
 lists (beside the thumbnails: on the highlighted one), or on the window while its Edit Clothing or Hair is open. The picture goes on top of
 the item's own texture, on its front at half its size, and Adjust Graphic opens (an item you are not wearing is put on first): right
-stick moves it, left stick up / down sizes it, LB / RB turn it, A keeps it, B picks another graphic, Y resets, and X switches between
+stick moves it, left stick up / down sizes it, LB / RB turn it, A keeps it, B cancels (a new picture comes off again, one that was on goes
+back where it was), Y resets, and X switches between
 covering the whole item and placing it. The item's folds, shine, cut-outs and logos stay, and where the picture is clear the item shows.
 Edit Clothing and Hair have Custom Texture to pick one already in Custom Logos. An item takes up to 16 pictures, a later one over the
 earlier: drop another, or pick it in the list (Custom Textures once there is one), where A puts a picture on or takes it off and X
@@ -583,7 +585,7 @@ Props), `belt` (Accessories > Belts), `piercing` (Back Alley Pete's > Piercings)
 `model` then only lends the skeleton binds, the body-shape sliders and the gender: a head for what the head wears (piercings
 follow the face sliders), jeans for something on the hips. A piercing names its place with `"location"`: `ear_left`,
 `ear_right`, `brow_left`, `brow_right`, `nose_left`, `nose_middle`, `nose_right` or `lip` (its row under Piercings; left is the
-skater's left). Piercings, props, rings, necklaces and wrist items can be worn several at once. `"style_of"` makes an entry a
+skater's left). Piercings, props, rings, necklaces, wrist items and belts can be worn several at once. `"style_of"` makes an entry a
 wear style of another entry of the pack (its `id`): the grid shows that item once and Edit Clothing's wear style row (X in a
 multi-select list) switches between them, e.g. headphones on the head or round the neck. `"rope": true` makes the cloth a chain's
 or a wire's: every point keeps its place in its link or the wire's round, the pieces hold each other, and it is stiff (2.5 cm
@@ -632,7 +634,7 @@ game bone and follow it. `gender` is the game skeleton it was made on. The Blend
 
 Online, other Community Edition players see your character on a server that carries custom items: it goes as items the server
 already takes (its skeleton, then each material). Over 50,000 points it is not sent and others see the default skater, and so does
-anyone who turns **Custom Meshes** off in Mods > Other.
+anyone who turns **Custom Meshes** off in Mods > Other or Custom Textures off in the online Player List.
 
 **Cosmetic Builder.** The launcher makes packs for you (the
 Cosmetic Builder button in the sidebar): name the pack, add items, pick each item's model from the alias list, drop its images
@@ -837,6 +839,9 @@ Game Settings > Mods > Classic Look (`classic-look`, off by default; off, the ga
   and Skate 2's DLC worlds Skate 2's, every other map (custom maps and Skate It too) Skate 3's.
 - **HUD**, **Colours**, **Screen Effects**: Same as Look, or a game of their own; Screen Effects can also be Off. 
   While the HUD Style mod runs its pick owns the HUD and this row yields to it; with HUD Style off, this row decides the HUD.
+- The screen effects have their own switch: Game Settings > Video Settings > Display and Graphics > Graphics > **Classic Effects**
+  (`classic_effects`, off by default). On, each map gets its own game's effects, also without this mod; with the mod its Screen Effects
+  row picks the game. Off, every map keeps Skate 3's, and that row says so.
 - **Camera**: Same as Look, or a game of its own. Skate 2's follows Options > Camera Angle (Low / High), Skate 1 had one camera. They are
   the old games' own shots, settings and rules on Skate 3's camera, and their wider picture; on foot Skate 1's stays Skate 3's.
 - A part that needs a Skate 1 / Skate 2 game you have not set up stays Skate 3's, and the page says which files are missing.
@@ -936,12 +941,15 @@ nothing.
 
 ## HD textures (`hd_textures`)
 
-An HD texture pack is larger copies of Skate 3's own textures: the ground, walls, objects and the skater's clothes look sharper close up.
+An HD texture pack is larger copies of a game's own textures: the ground, walls, objects and the skater's clothes look sharper close up.
+There are three, each on its own: `HD Textures` (Skate 3), `HD Textures Skate 1` (San Van and Skate 1's clothes) and `HD Textures Skate 2`
+(New San Van, the DLC worlds and Skate 2's clothes). Any of them can be on together.
 Install the .sce in the launcher and keep it enabled; switch it off there and the game's own textures are back at the next launch.
 
-The pictures are locked to your game: each one opens only with the texture it stands for, read from your own Skate 3 files when a map
-loads. Without those files, or with a changed one, the game uses its own texture and carries on. The whole game's pack takes 7.2 GB of disk
-space and up to 0.9 GB more video memory than the plain game.
+The pictures are locked to your game: each one opens only with the texture it stands for, read from your own files of that game when a map
+loads. Without those files, or with a changed one, the game uses its own texture and carries on. Skate 3's pack takes 7.2 GB of disk
+space and up to 0.9 GB more video memory than the plain game, Skate 2's 4.1 GB and about 0.4 GB,
+Skate 1's 4.9 GB and about 0.9 GB.
 
     info.json, thumb.png
     mod/*.s3hd                      one or more pack files (made with skate3_hd_textures and tools/hd_textures/upscale.py)
@@ -1034,7 +1042,8 @@ Open Editor is the mouse and keyboard editor. Your skater is hidden and the came
   saves. Click an action's row, click the box in the popup and press the new key or mouse button (with Ctrl / Shift / Alt if you like):
   that makes it Custom (kept for next time). Esc keeps the old key.
 - Right: what the type needs: the Start, Waiting Spot 1 to 4 (each player's own spot while he waits; the ones you leave out stand
-  beside the first) and the Scoring Boundary (not for a 1 Up). Click one to pick it. One not placed yet follows the mouse in white;
+  beside the first) and the Scoring Boundary (not for a 1 Up): see-through striped walls that the ground and buildings cut, so you see
+  where its edges are. Click one to pick it. One not placed yet follows the mouse in white;
   click the world to put it there. A placed one carries a gizmo: drag an arrow to move it along that axis, a square between two arrows
   to move it across both, the ball in the middle to drag it onto whatever is under the mouse (the ground, a ledge, a roof: Blender's
   Snap to Face; over the sky it stays put), the ring to turn it, and (the boundary only, with the scale tool) an end handle to size
@@ -1093,7 +1102,7 @@ Game Settings > Mods). Install the `.sce` in the launcher (Import SCE) and keep 
 own page with Enabled, its settings, Version and By.
 
 A plugin runs code on your PC, so the launcher installs only plugins signed by the Community Edition (`mod/plugin.dll.sig`); a changed or
-unsigned one is refused. A checkout's game reads `plugins` beside the exe (the build puts its plugins there) and `local\plugins`, or
+unsigned one is refused, by the game too. A checkout's game reads `plugins` beside the exe (the build puts its plugins there) and `local\plugins`, or
 `--plugins-dir DIR`. Making one: research/modding/PLUGINS.md.
 
     info.json ("type": "plugin"), thumb.png
@@ -1120,6 +1129,19 @@ sound comes from, Skate 1, Skate 2, Skate It, custom maps and your park. Good to
 - Runs in it are not saved on the PB Leaderboard, and PB ghosts stay away.
 - A demo or video recorded in it plays in it, with or without the pack. Export to Blender writes the normal world and a mirrored skater.
 - The Challenge Map's pictures are the normal ones. Everybody else is part of the world, so the other skaters are mirrored too.
+
+## Chowder (`chowder`, Chowder.sce)
+
+The look of the cartoon Chowder: the patterns stand still on your screen while everything moves through them. Your skater, your board, the
+ground, the houses and the trees take their colours from where they are on the screen, not from their own shape. A plugin (above), off as it
+comes: with `Chowder.sce` installed, switch it on at Game Settings > Mods > Chowder. When you close the menu the map loads again where you
+stand (the first time it compiles its own shaders). In a challenge or Party Play it waits until you leave.
+
+- A pattern keeps the size the game gives it: paving stays paving, a big wall picture stays big (four metres of the world to the height of the
+  screen, near or far).
+- Light, shadows, folds in clothes and the shapes of fences, leaves and hair stay where they are. The sky, the glow of lamps, the menus and the HUD stay normal,
+  and so do Edit Skater and the photos.
+- Only you see it. It works online, in the Replay Editor and in rendered videos, on every map, and changes nothing in how the game plays.
 
 ## First Person Bhop (`first-person-bhop`, Bhop.sce)
 
@@ -1157,8 +1179,8 @@ Their hair is in Body Mods > Hair's Style row, after Skate 3's cuts (named "Afro
 hat the game's own cut for hats is worn. They are read from your own copy while you play (nothing is converted or copied),
 wear and save like any other item, and keep their own wear styles. A saved skater that wears one still loads without that game set up: the slot
 then wears its default item. Skate 2's items have the pictures and names Skate 2 gave them. Skate 1 has no pictures for its items, so the game carries
-its own: pictures of Skate 1's tops, pants, hats, glasses, shoes and decks as they look worn in this game (shown only when your Skate 1 is set up);
-belts, wrist items, trucks and wheels show their texture. Skate 1's clothes follow the body-shape slider, and Skate 1 and Skate 2 tops are fitted
+its own: pictures of Skate 1's tops, pants, hats, glasses, belts, shoes and decks as they look in this game (shown only when your Skate 1 is set up);
+wrist items, trucks and wheels show their texture. Skate 1's clothes follow the body-shape slider, and Skate 1 and Skate 2 tops are fitted
 over Skate 3's body (undershirt, arms, jeans) at every body shape, bend with the arms under them, and the arm under a sleeve is cut away, so skin
 no longer shows at the collar or through a sleeve. Skate 2's women were built broader in the shoulder than Skate 3's, so a Skate 2 women's
 top is first reshaped from Skate 2's body to Skate 3's (it no longer sits high on the shoulders).
@@ -1203,7 +1225,8 @@ needs them; without those files they are simply not there. In the Y filter they 
 opened without that game's files, anyone who can't build one sees the slot's default item instead. A few are left out because they
 only look right on their own character (mostly Skate 1 haircuts, painted on that pro's head); the game's log names each one.
 
-**Wrist items** can be worn several at once too (a wristband on each wrist, a watch with them), as rings, necklaces and props are.
+**Wrist items** can be worn several at once too (a wristband on each wrist, a watch with them), as rings, necklaces and props are. So can
+**belts**: a wallet chain with a belt, or two belts, the second over the first. They share one colour, as rings do.
 
 **Face and hand tattoos.** Body Mods has two more rows under Lower Body Tattoo: **Face Tattoo** (forehead, left or right cheek, under the left
 or right eye) and **Hand Tattoo** (left or right hand, left or right knuckles). Left and right are your skater's own. Pick a place and the
@@ -1235,7 +1258,8 @@ version of the game drops them the next time it saves your skater.
   main.cpp, `ModManager::add_pack_mod`), `launcher/backend/plugins.py` + `plugin_signing.py`, `tools/sign_plugin.py`, launcher
   `tests/test_plugins.py`, ctest `mods_builtin`, `research/modding/PLUGINS.md`. First Person Bhop: `plugins/bhop` (ctest `bhop_movement`),
   `research/modding/FIRST_PERSON_BHOP.md`. Mirrored World: `plugins/mirrored-world` (the switch), `tools/deck_viewer/mirror_world.hpp`
-  (how it works), `assets::mirror_model`, the renderer's `record_flip`, ctest `mirror_world`.
+  (how it works), `assets::mirror_model`, the renderer's `record_flip`, ctest `mirror_world`. Chowder: `plugins/chowder` (the switch),
+  `renderer/shaders/map.frag` `s3_chowder` (the look), ctest `spirv_trim`.
 - Custom cosmetics: `assets/include/skate3/assets/custom_cosmetics.hpp` (the game), `launcher/backend/cosmetics.py` (the
   launcher), ctest `custom_cosmetics`, launcher `tests/test_cosmetics.py`, `research/modding/CUSTOM_COSMETICS.md`. A new alias
   goes in both alias lists (a launcher test keeps them equal) and the table in the research note.

@@ -235,6 +235,31 @@ void test_retail_flow() {
                 require(std::find(rows.begin(),rows.end(),std::string("OnlineStartChallenge"))==rows.end(),"a tournament: the server starts its matches");
             }
         }
+        // ==== team mode ==== TU3's Switch Team right under the Player List (and PBs) in a team challenge's lobby, the host's and a guest's; none
+        // in a round, a team lobby or any other game; both modes have a title of their own for teams
+        for(const char* key:{"ONLINE_FREESKATE","ONLINE_CHALLENGE"})if(tables.mode(key)){
+            CrossbarMenuModel online(tables,loc.get(),key);
+            const bool challenge=std::string_view(key)=="ONLINE_CHALLENGE";
+            const auto plain=online.mode_title();
+            require(tab_with(online,"SwitchTeam")<0,"online: no Switch Team row outside a team game");
+            for(const bool host:{false,true}){
+                online.facts.online_host=host;online.facts.online_round=false;online.facts.online_team=true;
+                const int t=tab_with(online,"SwitchTeam");
+                require((t>=0)==challenge,"team mode: Switch Team in a team challenge's lobby alone");
+                require(online.mode_title()==online.localize(challenge?"ID_CROSSBAR_ONLINE_TEAM_CHALLENGE_MODE_TITLE":"ID_CROSSBAR_ONLINE_TEAM_FREESKATE_MODE_TITLE")&&online.mode_title()!=plain,
+                        "team mode: the mode's team title");
+                if(t<0)continue;
+                const auto rows=rows_of(online,t);
+                const auto at=std::find(rows.begin(),rows.end(),std::string("SwitchTeam"));
+                require(at!=rows.begin()&&*(at-1)=="PlayerList","team mode: Switch Team under the Player List");
+                require(online.item_enabled(static_cast<int>(at-rows.begin()),t)&&online.option_name(static_cast<int>(at-rows.begin()),t)==online.localize("ID_ONLINE_HUB_SWITCH_TEAM"),"team mode: the row reads Switch Team");
+                require((rows.front()=="OnlineStartChallenge")==host&&(std::find(rows.begin(),rows.end(),std::string("HostOptions"))!=rows.end())==host,"team mode: the host's rows are the host's");
+                require(std::find(rows.begin(),rows.end(),std::string("QuitSession"))-rows.begin()<8,"team mode: Quit Session is shown");
+                online.facts.online_round=true;
+                require(tab_with(online,"SwitchTeam")<0,"team mode: no Switch Team in a round");
+            }
+            std::cout<<"crossbar "<<key<<": the team rows and title\n";
+        }
         // ==== online 0.3.7 ==== Enter Challenge: the Multiplayer column's first row (above End Challenge and PBs) while the game offers
         // it, with Start Challenge's icon, the quit row still within the movie's eight rows; no such row otherwise
         for(const char* key:{"ONLINE_FREESKATE","ONLINE_CHALLENGE"})if(tables.mode(key)){

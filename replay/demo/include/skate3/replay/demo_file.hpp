@@ -49,7 +49,7 @@
 // bail_limit <hex float>|-, round_set <challenge>|<hull,hull...> or -, bounds <place>|-, online 1|0, mod_options <key,key|->, and a party's frame events
 // party_start, party_ready skip|a, party_ready_1up 0|1, party_skip_nis, party_reset, party_restart_challenge, party_end_challenge, party_choice <n>;
 // the score feed's rules score_rules <manuals 0|1> <multiplier 0|1>, the spot spot <mode>|<challenge>|<kind>|<title>|<revert> or -;
-// and the HUD the run showed, hud_dpo / hud_board / hud_timer / hud_central / hud_count / hud_letters / hud_banner / hud_hom /
+// and the HUD the run showed, hud_dpo / hud_board / hud_timer / hud_central / hud_modified / hud_team / hud_count / hud_letters / hud_banner / hud_hom /
 // hud_trickhide / hud_fade / hud_trick (tools/deck_viewer/demo_hud.hpp); see Note), and the ticks in binary,
 // packed with LZMS (Windows' Compression API):
 //   data lzms <raw bytes> <packed bytes>, a newline, the packed bytes, a newline
@@ -62,6 +62,8 @@
 // brake), the camera basis only on a tick that read it (the off-board and bail stick remap), the checksum only where kept
 // (demo_file.cpp encode_rows). Version 1 files (text ticks) are still read.
 #include "skate3/io/long_path.hpp"
+#include "skate3/io/plain_name.hpp"
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -81,6 +83,10 @@ namespace skate3::replay::demo {
 
 inline constexpr int format_version = 2;      // what save() writes
 inline constexpr int text_format_version = 1; // what Writer writes (the ticks as text lines)
+// What a file can ask for (it can come from anybody, and a few bytes must not take all the memory there is): well past what the game saves.
+inline constexpr std::size_t most_settings = 1000;               // "set" lines (the game writes about 30)
+inline constexpr std::size_t most_ticks = 2 * 24 * 60 * 60 * 60; // two days
+inline constexpr std::uint64_t most_unpacked = 1ull << 30;       // a packed part (five minutes with twenty people around: 0.6 GB)
 using Basis = std::array<std::array<float, 3>, 3>; // the camera's right, up, at
 
 struct Row {
@@ -146,13 +152,19 @@ struct File {
 // ==== demo start ==== (user 2026-12-24: "when rendering we start from the last teleport") the tick a render can begin from instead of the
 // map load: the last teleport with a "start" event (the game wiped what the run before it left behind) that has `start_settle` ticks to
 // put the skater down and let the trick text of the run before it go before the clip. nullopt: none, the whole run-up it is.
+// `party`: a Party Play video, which shows the party's own screens: the last one that is an LB + Up reset too. That restarts the whole
+// event, so a party started afresh goes on from there as the recorded one did. shortcut: the whole run-up for 1-Up, whose reset is the
+// player's run alone (its rounds, best score and letters stay), and for two or more players, whose first is drawn at random; keep those in
+// the file if such videos take too long.
 constexpr std::uint64_t start_warm = 60;    // the pad's second before the teleport: held buttons and flicks under way
 constexpr std::uint64_t start_settle = 300;
-inline std::optional<std::uint64_t> clean_start(const File& file) {
+inline std::optional<std::uint64_t> clean_start(const File& file, bool party = false) {
+    const auto reset = [&](std::uint64_t tick) { return std::any_of(file.notes.begin(), file.notes.end(), [&](const auto& n) { return n.tick == tick && n.kind == "party_reset"; }); };
+    const auto *spot = file.header.setting("spot"), *players = file.header.setting("party_play"); // "party|<challenge>|<kind>|<title>|"; "<challenge>:<player>,<player>"
     std::optional<std::uint64_t> at;
-    if (file.header.clip)
+    if (file.header.clip && (!party || (spot && players && spot->find("|1-Up|") == std::string::npos && players->find(',') == std::string::npos)))
         for (const auto& n : file.notes)
-            if (n.kind == "start" && n.tick > start_warm && n.tick + start_settle <= file.header.clip->first) at = n.tick;
+            if (n.kind == "start" && n.tick > start_warm && n.tick + start_settle <= file.header.clip->first && (!party || reset(n.tick))) at = n.tick;
     return at;
 }
 // The street props the run had moved by a start: locator id -> its place, as the header's "record" lines write them (a "start_prop"
@@ -345,6 +357,7 @@ inline File read(const std::filesystem::path& path, bool header_only = false) {
     bool in_ticks = false;
     std::optional<std::pair<std::uint64_t, std::uint64_t>> packed_ticks; // v2: the "data" line's raw and packed sizes
     std::vector<std::string> v2_events;
+    std::size_t settings = 0;
     while (!in_ticks && next()) {
         const auto space = line.find(' ');
         const std::string key = line.substr(0, space), value = space == std::string::npos ? std::string() : line.substr(space + 1);
@@ -366,12 +379,16 @@ inline File read(const std::filesystem::path& path, bool header_only = false) {
         else if (key == "thumb") file.header.thumb = from_hex(value);
         else if (key == "owner") file.header.owner = from_hex(value);
         else if (key == "build") file.header.build = value;
-        else if (key == "map") file.header.map = value;
+        else if (key == "map") {
+            if (!skate3::io::single_name(value)) fail(number, "its map is not a map's name");
+            file.header.map = value;
+        }
         else if (key == "physics") file.header.physics = value;
         else if (key == "living_world") file.header.living_world = value == "1";
         else if (key == "spawn") file.header.spawn = value;
         else if (key == "yaw") file.header.yaw = value;
         else if (key == "set") {
+            if (++settings > most_settings) fail(number, "it has too many settings");
             const auto split = value.find(' ');
             file.header.set(value.substr(0, split), split == std::string::npos ? std::string() : value.substr(split + 1));
         }
@@ -387,6 +404,11 @@ inline File read(const std::filesystem::path& path, bool header_only = false) {
     if (!in_ticks) fail(number, "no ticks section");
     if (header_only) return file;
     const auto read_blob = [&](std::uint64_t raw_size, std::uint64_t packed_size) {
+        const auto here = in.tellg();
+        const auto left = static_cast<std::uint64_t>(in.seekg(0, std::ios::end).tellg() - here);
+        in.seekg(here);
+        if (packed_size > left) fail(number, "the file is cut short");
+        if (raw_size > std::min(most_unpacked, (packed_size << 10) + (64u << 20))) fail(number, "a part is larger than any recording"); // (no recording packs to a 1000th)
         std::vector<std::uint8_t> packed(static_cast<std::size_t>(packed_size));
         in.read(reinterpret_cast<char*>(packed.data()), static_cast<std::streamsize>(packed.size()));
         if (static_cast<std::uint64_t>(in.gcount()) != packed_size) fail(number, "the file is cut short");

@@ -2053,7 +2053,7 @@ std::optional<WorldSky> load_skate1_sky(const std::filesystem::path& data_dir) {
     };
     const Rx2Texture* picture = picture_of(material);
     if (!picture) fail("Skate 1 sky: the dome's diffuse texture is not in " + sky.texture_set);
-    auto g = std::make_shared<GpuTexture>(extract_xenos_texture(texture_bytes, *picture));
+    auto g = hd::best(extract_xenos_texture(texture_bytes, *picture));
     flip_texture_rows(*g);
     sky.textures[0].name = "__sky_skate1";
     sky.textures[0].width = picture->width;

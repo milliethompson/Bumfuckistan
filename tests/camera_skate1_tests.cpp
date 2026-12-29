@@ -263,8 +263,9 @@ void check_rides(const CameraProfile& skate3, const CameraProfile& skate1) {
     { // its anchor: half a metre over the board, in the air 0.33 m under the skater's middle, half a second from one to the other
         const auto height = [](const CameraRig& rig) {
             const std::string text = rig.describe();
-            float x = 0.f, y = 0.f, z = 0.f;
-            sscanf_s(text.c_str() + text.find("anchor=("), "anchor=(%f %f %f)", &x, &y, &z);
+            std::istringstream in(text.substr(text.find("anchor=(") + 8)); // (Visual Studio 2022 takes sscanf for an error)
+            float x = 0.f, y = 0.f;
+            in >> x >> y;
             return y;
         };
         const auto run = [](CameraRig& rig, int ticks, bool in_air) { // his middle 2 m over a board that stays where it is

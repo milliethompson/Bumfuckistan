@@ -145,6 +145,18 @@ def test_render_uses_an_advanced_edit_with_its_trim_and_packs(folder, tmp_path: 
     reel.finish(run)
 
 
+@pytest.mark.parametrize("name", ["fx/../../planted/plugin.dll", "../plugin.dll", "fx\\..\\..\\plugin.dll", "/plugin.dll", "C:plugin.dll", "fx//a", "fx/ a", "fx/a\tb"])
+def test_a_replays_files_stay_in_its_own_folder(folder, tmp_path: Path, name: str) -> None:
+    exe, _, replays = folder
+    edit = {"length": 45.0, "camera": [{"t": 1.0}]}
+    path = write(replays / "shared.s3replay", bundle({"format": "skate3-replay-project", "edit": edit}, {"clip.s3demo": demo_text(), name: b"MZ"}), 0)
+    item = next(i for i in reel.list_items(*reel.folders(exe)[:2]) if i.path == path)
+    before = set(tmp_path.rglob("*"))
+    with pytest.raises(ValidationError, match="not allowed"):
+        reel.render_run(exe, item, tmp_path / "work")
+    assert {p for p in set(tmp_path.rglob("*")) - before if p.is_file()} == set()
+
+
 def test_progress_lines() -> None:
     assert reel.progress("DEMO rendering 42 % (frame 10 of 24, 3 a second)") == 42
     assert reel.progress("DEMO render done: x.mp4") is None

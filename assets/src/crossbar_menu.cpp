@@ -733,16 +733,18 @@ bool CrossbarMenuModel::online_row_unported(std::string_view name) {
 }
 
 // ==== online ==== The online modes' Multiplayer rows. TU3's chooser (ONLINE_FREESKATE 0x8261FCB0, ONLINE_CHALLENGE
-// 0x8261FF58) picks a list by the session; this port's games are never team or ranked games and have no activities, which
+// 0x8261FF58) picks a list by the session; this port's games are never ranked games and have no activities, which
 // leaves: a round under way = the mode's plain table (Player List, Contacts, Quit Session); the lobby = the list with Host
 // Options for the host (ONLINE_CHALLENGE's also has Start Challenge), the one without for everyone else.
+// ==== team mode ==== A team challenge's lobby (TU3 0x82743388) takes the same two lists with Switch Team in them (ONLINE_CHALLENGE's alone).
 // INFERRED: which state takes which list is read off the lists' contents, not the chooser's conditions.
 const std::vector<std::string>& CrossbarMenuModel::online_rows(const CrossbarTab& tab) const {
     if (facts.online_round) return tab.items;
     const auto has = [](const std::vector<std::string>& list, std::string_view name) { return std::find(list.begin(), list.end(), name) != list.end(); };
     const std::vector<std::string>* best = nullptr;
+    const bool team = facts.online_team && mode_->key == "ONLINE_CHALLENGE";
     for (const auto& list : mode_->variants) {
-        if (has(list, "SwitchTeam") || has(list, "TeamRanked_Cancel_Matchmaking") || has(list, "SelectActivity") || has(list, "ReturnToLobby")) continue;
+        if (has(list, "SwitchTeam") != team || has(list, "TeamRanked_Cancel_Matchmaking") || has(list, "SelectActivity") || has(list, "ReturnToLobby")) continue;
         if (has(list, "HostOptions") != facts.online_host) continue;
         if (!best || list.size() > best->size()) best = &list;
     }
@@ -913,8 +915,11 @@ bool CrossbarMenuModel::move_sub_option(int delta) { // StartHub ReceiveInput 0x
     return true;
 }
 std::u16string CrossbarMenuModel::mode_title() const {
-    return facts.challenge_active && (mode_->key == "Career" || mode_->key == "CareerPark")
-        ? localize("##Career Challenge") : localize(mode_->title);
+    if (facts.challenge_active && (mode_->key == "Career" || mode_->key == "CareerPark")) return localize("##Career Challenge");
+    std::string title = mode_->title;
+    constexpr std::string_view online = "ID_CROSSBAR_ONLINE_"; // ==== team mode ==== TU3's title functions name both: ..._ONLINE_TEAM_CHALLENGE_..., ..._ONLINE_TEAM_FREESKATE_...
+    if (facts.online_team && title.starts_with(online)) title.insert(online.size(), "TEAM_");
+    return localize(title);
 }
 
 bool CrossbarMenuModel::move_menu(int delta) {

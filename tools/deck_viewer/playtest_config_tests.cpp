@@ -2,6 +2,8 @@
 // save_exposure_ev (the Up / Down write-back: only that line changes, comments / other keys / CRLF stay, a missing key is added
 // before the first [section]), and a saved value read back by load as the next launch does.
 #include "playtest_config.hpp"
+#include "skate3/assets/hotkeys.hpp"
+#include "skate3/input/pad_mapping.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -79,6 +81,9 @@ int main() {
             write_bytes(on, "spectate_notice = on\n");
             const auto r = pc::load(on);
             require(r.spectate_notice && *r.spectate_notice, "spectate_notice = on reads");
+            require(!r.online_custom_textures, "online_custom_textures: not set unless the file says so");
+            pc::save_setting(on, "online_custom_textures", "off", "Custom textures online"); // ==== custom textures ====
+            require(pc::load(on).online_custom_textures == false, "online_custom_textures = off is kept");
         }
         // ==== road camera ==== off in the default file; on reads; a bad value is ignored; an older file without the key leaves it
         // unset (main.cpp: off)
@@ -420,6 +425,36 @@ int main() {
             write_bytes(old_file, custom);
             require(!pc::load(old_file).online_speed_percent_legacy && !pc::upgrade_legacy_online_speed(old_file) && read_bytes(old_file) == custom,
                     "3.17 is the player's: untouched");
+        }
+
+        { // ==== hotkeys ==== config.ini `hotkeys` and the keys the game makes of it
+            namespace as = skate3::assets;
+            namespace pad = skate3::input::pad;
+            const auto& keyboard = pad::key_table(pad::Handler::keyboard);
+            const auto code = [&](const std::string& name) { const int at = pad::find_key(keyboard, name); return at < 0 ? 0 : static_cast<int>(keyboard.keys[static_cast<std::size_t>(at)].native); };
+            const auto keys = [&](const std::string& text) { // each action's key, in Hotkey's order, as a game started on that file has them
+                const auto file = dir / "hotkeys.ini";
+                write_bytes(file, "max_fps = 60\nhotkeys = " + text + "\n");
+                std::string out;
+                for (const auto& k : as::parse_hotkeys(*pc::load(file).hotkeys, code)) out += (out.empty() ? "" : " ") + k.name;
+                return out;
+            };
+            const std::string stock = "F2 F9 F10 T Tab F6 F12 F8 F5 F3 Up Down";
+            const auto start = pc::load(dir / "hotkeys_fresh.ini");
+            require(start.hotkeys && start.hotkeys->empty() && keys("") == stock, "default file: no hotkey changed");
+            for (const auto& k : as::default_hotkeys()) {
+                require(code(k.name) == k.key, "the default key " + k.name + " is the one its name says");
+                require(std::find(as::fixed_keys.begin(), as::fixed_keys.end(), k.key) == as::fixed_keys.end(), "the default key " + k.name + " can be picked");
+                require(lf(read_bytes(dir / "hotkeys_fresh.ini")).find(k.id) != std::string::npos, "config.ini's comment names " + k.id);
+            }
+            require(keys("chat:Y record_clip:Num++") == "F2 Num++ F10 Y Tab F6 F12 F8 F5 F3 Up Down", "changed keys");
+            require(keys("record_clip:F10 save_last_run:F9") == "F2 F10 F9 T Tab F6 F12 F8 F5 F3 Up Down", "two actions that swap keys");
+            for (const char* bad : {"chat", "chat:", ":Y", "chat:Nope", "dance:Y", "chat:F4", "chat:Esc", "chat:Shift", "chat:Wheel Up", "chat:1", "chat = Y"})
+                require(keys(bad) == stock, std::string("nothing changes for \"") + bad + '"');
+            require(keys("chat:Nope brighter:R") == "F2 F9 F10 T Tab F6 F12 F8 F5 F3 R Down", "a bad word leaves the others");
+            require(keys("chat:F9") == stock, "a key another action has by default");
+            require(keys("chat:Y brighter:Y") == "F2 F9 F10 T Tab F6 F12 F8 F5 F3 Y Down", "one key picked twice: one action has it");
+            require(keys("chat:F9 record_clip:F10") == stock, "an action put back takes its key back from the next one");
         }
 
         std::filesystem::remove_all(dir);
