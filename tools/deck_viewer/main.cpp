@@ -103,6 +103,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #if defined(SKATE3_HAS_MISSIONS)
 #include "skate2_online_places.hpp" // ==== skate 2 world ==== Skate 2's own online places in San Vanelona
 #include "old_city_doors.hpp" // ==== walk-in doors ==== Skate 1's and Skate 2's walk-in teleporters
+#include "old_city_maps.hpp" // ==== old city maps ==== their own city maps on the Challenge Maps
 #include "skate3/assets/skate1_challenges.hpp"
 #endif
 #include "online_looks.hpp" // ==== online ==== which skater each other player's puppet shows
@@ -5493,7 +5494,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(online_st->second.empty()){++online_cc_missing;continue;}
                         online_play::ChallengeInfo online_c{online_ch.id,online_play::challenge_wire_key(online_ch.id+viewer::challenge_packs::online_rules(online_pk,online_ch),*online_net,&assets::attrib_hash64,false),
                             *online_net,online_st->second,"#"+online_ch.title};
-                        online_c.pack=true;online_c.game_type=online_ch.type;online_c.group=online_ch.group;online_c.session_spot=online_ch.session; // (a Session Spot: CumulativeScoring, in its key too)
+                        online_c.pack=true;online_c.game_type=online_ch.type;online_c.group=online_ch.group;online_c.start=online_ch.start.position;online_c.session_spot=online_ch.session; // (a Session Spot: CumulativeScoring, in its key too)
                         online_c.game=online_ch.world==assets::kSkate1WorldStem?1:online_ch.world==assets::kSkate2WorldStem||assets::find_skate2_dlc_world(online_st->second)?2:
                             assets::find_skate_it_world(online_ch.world)?7:3; // ==== skate it world ==== the Game row's Skate It (MissionHost::kOnlineGames 7)
                         online_list.push_back(std::move(online_c));++online_cc;}
@@ -6669,6 +6670,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // player standing (off the board), this port's location teleport as for Skate 3's rows.
         if(mission_host&&skate3::assets::skate2_world_available())try{
             static std::vector<skate3::missions::MapDistrict> skate2_districts;
+            static std::vector<skate3::assets::Skate2Location> skate2_map_locations; // ==== old city maps ====
             if(skate2_districts.empty())if(const auto skate2_data=skate3::assets::find_skate2_data()){
                 if(!online_skate2_db)online_skate2_db=std::make_shared<skate3::missions::Skate2Database>(*skate2_data/"db"/"db.big");
                 const auto location_images=skate3::missions::skate2_location_images(*online_skate2_db); // ==== location photos ==== by locator
@@ -6681,7 +6683,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         :group.title_id=="ID_STUFFMENU_CATEGORY_LANDMARK_PARKS"?"Skate Parks":"Spawn Points";
                     std::size_t placed=0;
                     for(const auto& place:group.places)if(const auto* l=skate3::assets::find_skate2_location(skate2_locations,place.locator)){
-                        skate3::missions::MapLocation ml;ml.id="fe:skate2_"+place.name;ml.title=place.title_id.empty()?place.name:place.title_id;ml.locator=place.locator;ml.transform=l->transform;
+                        skate3::missions::MapLocation ml;ml.id="fe:skate2_"+place.name;ml.title=place.title_id.empty()?place.name:place.title_id;ml.locator=place.locator;ml.transform=l->transform;ml.map_icon=old_city_maps::skate2_icon(group.icon); // ==== old city maps ====
                         {std::string image=place.image,where=place.locator;for(auto& c:where)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c))); // ==== location photos ==== Skate 2's own
                             if(const auto found=location_images.find(where);image.empty()&&found!=location_images.end())image=found->second; // (PauseMenuHost::map_photo_bytes)
                             if(!image.empty())ml.image="fe\\skate2\\"+image;}
@@ -6693,7 +6695,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 for(const auto& door:skate3::missions::skate2_doors(*online_skate2_db))
                     if(door.id=="c_3b_02_teleport_stadium_out"||door.id=="m_08_01_teleport_trainingfacility_out"||door.id=="teleport_dyrdek_apartment")
                         if(const auto* l=skate3::assets::find_skate2_location(skate2_locations,door.exits[0].locator)){
-                            skate3::missions::MapLocation ml;ml.id="fe:skate2_"+door.id;ml.title=door.title;ml.locator=l->name;ml.transform=l->transform;ml.section="Indoors";
+                            skate3::missions::MapLocation ml;ml.id="fe:skate2_"+door.id;ml.title=door.title;ml.locator=l->name;ml.transform=l->transform;ml.section="Indoors";ml.map_icon=old_city_maps::skate2_icon({}); // ==== old city maps ====
                             d.locations.push_back(std::move(ml));++skate2_count;}
                 // ==== title screen ==== (user 2026-12-25: "did you make it so you can go to the title screen area too?") the set behind Skate
                 // 2's title screen and menus: an island in the city's own stream, in four parts with no way between them. The hall's spot is
@@ -6734,7 +6736,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 std::string image=p.image=="default"?std::string():p.image;
                                 if(const auto found=location_images.find(where);image.empty()&&found!=location_images.end())image=found->second;
                                 if(!image.empty())ml.image="fe\\skate2\\"+image;
-                                ml.section=free_skates?"Free Skate":"Challenges";
+                                ml.section=free_skates?"Free Skate":"Challenges";ml.map_icon=old_city_maps::skate2_icon(p.icon); // ==== old city maps ====
                                 dd.locations.push_back(std::move(ml));}
                         if(dd.locations.empty()){ // no place of its own: the world's start
                             try{skate3::assets::WorldArchive archive(skate3::assets::WorldStreamLocation{w.pack,w.stream});
@@ -6749,7 +6751,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         skate2_districts.push_back(std::move(dd));}
                     std::cout<<"SKATE2_DLC "<<dlc_rows<<" teleports in "<<dlc_worlds<<" Locations entries (one a DLC world)\n";
                 }catch(const std::exception& e){std::cout<<"SKATE2_DLC Locations entries unavailable: "<<e.what()<<'\n';}
+                skate2_map_locations=skate2_locations;
             }
+            try{old_city_maps::add_skate2(*mission_host,online_skate2_db,skate2_map_locations);} // ==== old city maps ====
+            catch(const std::exception& e){std::cout<<"SKATE2_WORLD city map unavailable: "<<e.what()<<'\n';}
             for(const auto& d:skate2_districts)mission_host->add_map_district(d);
         }catch(const std::exception& e){std::cout<<"SKATE2_WORLD teleports unavailable: "<<e.what()<<'\n';}
         // ==== skate 1 world ==== San Vanelona as it was in Skate 1: its named places, subway stations and skate shops in the
@@ -6760,6 +6765,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // (MissionHost::add_map_district). HOST: the list, section and place titles.
         if(mission_host)if(const auto skate1_data=skate3::assets::find_skate1_data())try{
             static std::vector<skate3::missions::MapDistrict> skate1_districts;
+            static std::vector<skate3::assets::Skate2Location> skate1_map_locations; // ==== old city maps ====
             if(skate1_districts.empty()){
                 const auto skate1_locations=skate3::assets::read_skate1_locations(*skate1_data);
                 skate3::missions::MapDistrict d;d.world=std::string(skate3::assets::kSkate1WorldStem);d.title="San Van";
@@ -6767,14 +6773,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 for(const auto& group:skate3::assets::skate1_teleport_groups(skate1_locations)){
                     ++skate1_sections;
                     for(const auto& place:group.places)if(const auto* l=skate3::assets::find_skate2_location(skate1_locations,place.locator)){
-                        skate3::missions::MapLocation ml;ml.id="fe:skate1_"+place.name;ml.title=place.title;ml.locator=place.locator;ml.transform=l->transform;ml.section=group.title;
+                        skate3::missions::MapLocation ml;ml.id="fe:skate1_"+place.name;ml.title=place.title;ml.locator=place.locator;ml.transform=l->transform;ml.section=group.title;ml.map_icon=old_city_maps::skate1_icon(group.title,place.name); // ==== old city maps ====
                         d.locations.push_back(std::move(ml));}
                 }
                 std::cout<<"SKATE1_WORLD "<<d.locations.size()<<" teleports in one Locations list, "<<skate1_sections<<" sections (BAM.loc)\n";
                 if([]{char* e=nullptr;std::size_t n=0;const bool on=_dupenv_s(&e,&n,"SKATE3_LIST_LOCATIONS")==0&&e;std::free(e);return on;}())for(const auto& l:d.locations) // HOST diagnostic: each row's id and place
                     std::cout<<"LOCATION "<<l.id<<' '<<l.transform[12]<<','<<l.transform[13]<<','<<l.transform[14]<<'\n';
                 if(!d.locations.empty())skate1_districts.push_back(std::move(d));
+                skate1_map_locations=skate1_locations;
             }
+            old_city_maps::add_skate1(*mission_host,skate1_map_locations); // ==== old city maps ====
             for(const auto& d:skate1_districts)mission_host->add_map_district(d);
         }catch(const std::exception& e){std::cout<<"SKATE1_WORLD teleports unavailable: "<<e.what()<<'\n';}
         // ==== skate it world ==== Skate It's levels (assets/skate_it_world.hpp, config.ini skate_it_data) in the Locations tab: one
@@ -6803,6 +6811,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 std::cout<<"SKATE_IT_WORLD "<<skate_it_districts.size()<<" levels in the Locations tab (category Skate It)\n";
             }
             for(const auto& d:skate_it_districts)mission_host->add_map_district(d);
+            if(!skate_it_districts.empty())old_city_maps::add_skate_it(*mission_host); // ==== skate it maps ====
         }catch(const std::exception& e){std::cout<<"SKATE_IT_WORLD Locations unavailable: "<<e.what()<<'\n';}
 #if defined(SKATE3_HAS_CHALLENGE)
         // ==== career story ==== the accepted challenge runs its RETAIL state graph (challenge_bridge.hpp): the graph decides the countdown,
@@ -25501,14 +25510,21 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(!online_map_hooked){
                     online_map_hooked=true;
                     // ==== Party Play setup ==== a Party Play row's details on its map (the Versus layout, pause_menu_host.hpp
-                    // fill_party_map): the game's challenges' descriptions and map cursor by the mission host; Skate 2's area
-                    menu->party_map_place=[&](const assets::PartyPlaySetupScreen::Location& party_at){
-                        if(party_at.world.starts_with("custom:")||party_at.world==assets::kSkate1WorldStem)return viewer::host::PauseMenuHost::PartyMapPlace{};
-                        if(party_at.world==assets::kSkate2WorldStem||!mission_host)return viewer::host::PauseMenuHost::default_party_place(party_at);
+                    // fill_party_map): the game's challenges' descriptions and maps by the mission host; Skate 2's area
+                    menu->party_map_place=[&,party_places=false](const assets::PartyPlaySetupScreen::Location& party_at)mutable{
+                        // ==== old city maps ==== Skate 1's and Skate 2's own games on their city's map; a pack's game there by party_place below
+                        const bool party_pack=party_at.challenge.starts_with(viewer::challenge_packs::kPrefix);
+                        if(mission_host&&mission_host->old_city(party_at.world)&&!party_pack){
+                            if(!std::exchange(party_places,true))old_city_maps::add_places(*mission_host,online_skate2_db);
+                            auto party_old=viewer::host::PauseMenuHost::default_party_place(party_at);
+                            std::tie(party_old.map,party_old.icon)=mission_host->old_place_view(party_at.challenge,party_at.world);
+                            return party_old;}
+                        if(party_at.world.starts_with("custom:")||(party_at.world==assets::kSkate1WorldStem&&!party_pack))return viewer::host::PauseMenuHost::PartyMapPlace{};
+                        if((party_at.world==assets::kSkate2WorldStem&&!party_pack)||!mission_host)return viewer::host::PauseMenuHost::default_party_place(party_at);
                         const auto party_p=mission_host->party_place(std::string(party_play::base_challenge(party_at.challenge)),party_at.world,party_at.start); // (==== Rock Blocks (Manual) ==== the game's own description)
-                        if(party_at.challenge.starts_with(viewer::challenge_packs::kPrefix)) // ==== custom challenges ==== its pack's line, its place on the map
-                            return viewer::host::PauseMenuHost::PartyMapPlace{viewer::host::PauseMenuHost::default_party_place(party_at).description,party_p.map_offset};
-                        return viewer::host::PauseMenuHost::PartyMapPlace{party_p.description,party_p.map_offset};};
+                        if(party_pack) // ==== custom challenges ==== its pack's line, its place on the map
+                            return viewer::host::PauseMenuHost::PartyMapPlace{viewer::host::PauseMenuHost::default_party_place(party_at).description,party_p.map,{}};
+                        return viewer::host::PauseMenuHost::PartyMapPlace{party_p.description,party_p.map,{}};};
                     // ==== EA Nation sign-in ==== the Online Challenge Map row opens its screen signed in only; signed out it signs
                     // in first ("OnlineChallengeMapSignIn" below). A game without online (a hidden run without --online) opens it.
                     menu->set_online_map_ready([]{const auto& online_r=online_play::Session::instance();return !online_r.enabled()||online_r.connected();});
@@ -25537,7 +25553,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 const auto online_title=online_c.title_id.starts_with('#')?online_c.title_id.substr(1):online_c.title_id;
                                 if(online_c.custom)online_team.custom.push_back({online_c.name,online_title,online_c.map,online_c.net_type,online_c.session_spot,online_c.map_title});
                                 else if(online_c.skate1)online_team.skate1.push_back({online_c.name,online_title,online_c.net_type});
-                                else if(online_c.pack){if(custom_challenges_on(mod_launcher))online_team.packs.push_back({online_c.name,online_title,online_c.group,online_c.net_type,online_c.game,online_c.session_spot});}
+                                else if(online_c.pack){if(custom_challenges_on(mod_launcher))online_team.packs.push_back({online_c.name,online_title,online_c.group,online_c.net_type,online_c.game,online_c.session_spot,online_c.map,online_c.start});}
                                 else for(auto& online_tt:online_team.types)if(online_tt.net_type==online_teams::list_type(online_c.name,online_c.net_type)){
                                     online_tt.challenges.push_back(online_c.name);
                                     if(online_c.session_spot)online_team.session_spots.push_back(online_c.name);}
@@ -25548,7 +25564,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 online_data.skate1.push_back({online_c.name,online_c.title_id.starts_with('#')?online_c.title_id.substr(1):online_c.title_id,online_c.net_type});continue;}
                             if(online_c.pack){ // ==== custom challenges online ==== in their type's list under their group, while the mod is on
                                 if(custom_challenges_on(mod_launcher))online_data.packs.push_back({online_c.name,online_c.title_id.starts_with('#')?online_c.title_id.substr(1):online_c.title_id,
-                                    online_c.group,online_c.net_type,online_c.game,online_c.session_spot});
+                                    online_c.group,online_c.net_type,online_c.game,online_c.session_spot,online_c.map,online_c.start});
                                 continue;}
                             if(online_c.skate2_own)continue; // ==== skate 2 world ==== New San Van's rows come from its place list (below)
                             if(const int online_t=online_type_of(online_c.net_type);online_t>=0)online_data.types[static_cast<std::size_t>(online_t)].challenges.push_back(online_c.name);
@@ -25559,7 +25575,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(online_l==online_d.whole)online_data.whole.push_back({std::string(online_l),online_play::world_of(online_d.map_stem),online_play::free_skate_title(online_l)}); // ==== whole-map free skates ====
                             else if(online_l.starts_with(online_play::skate1_free_prefix))online_data.skate1_free.push_back({std::string(online_l),online_play::free_skate_title(online_l)}); // ==== Skate 1 free skates ==== a Freeskate Locations row of their own
                             else if(online_l.starts_with(online_play::custom_free_prefix))online_data.custom_free.push_back({std::string(online_l),online_play::free_skate_title(online_l)}); // ==== custom map free skates ====
-                            else if(online_l.starts_with(online_play::skate_it_free_prefix))online_data.skate_it_free.push_back({std::string(online_l),online_play::free_skate_title(online_l)}); // ==== skate it world ====
+                            else if(online_l.starts_with(online_play::skate_it_free_prefix))online_data.skate_it_free.push_back({std::string(online_l),online_play::free_skate_title(online_l),std::string(online_d.map_stem)}); // ==== skate it world ====
                             else if(const auto* online_d3=online_play::skate3_dlc_free_skate(online_l)) // ==== skate 3 dlc free skates ==== the Skate 3 DLC list
                                 online_data.skate3_dlc_free.push_back({std::string(online_l),online_d3->title,online_d3->world,online_d3->variant});
                             else online_data.free_skate.push_back({std::string(online_l),online_play::world_of(online_d.map_stem)});});
@@ -25599,8 +25615,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             std::string online_names; // who is in it
                             for(const auto& online_n:online_g.names)online_names+=(online_names.empty()?" Players: ":", ")+online_n;
                             online_data.sessions.push_back({"join:"+std::to_string(online_g.game),online_kind+": "+online_place+" ("+std::to_string(online_g.players)+"/"+std::to_string(online_g.max_players)+")",
-                                online_district+". "+std::to_string(online_g.players)+" / "+std::to_string(online_g.max_players)+(!online_g.in_progress?".":online_g.net_type==online_nc::OWN_THE_SPOT||online_g.net_type==online_nc::ONE_UP?". A round is under way: you join at its next turn.":". A round is under way: you watch until the next one.")+online_names,online_g.name});
+                                online_district+". "+std::to_string(online_g.players)+" / "+std::to_string(online_g.max_players)+(!online_g.in_progress?".":online_g.net_type==online_nc::OWN_THE_SPOT||online_g.net_type==online_nc::ONE_UP?". A round is under way: you join at its next turn.":". A round is under way: you watch until the next one.")+online_names,online_g.name,online_g.map});
                         }
+                        old_city_maps::add_places(*mission_host,online_skate2_db); // ==== old city maps ====
                         mission_host->populate_online_map(online_model,online_data,online_team);
                         return std::to_string(online_model.listings.size())+" tabs, "+std::to_string(online_data.sessions.size())+" session(s), "+(online_data.in_session?online_data.host?"hosting a session":"in a session":online_data.connected?"not in a session":"not connected");
                     };
