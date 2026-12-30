@@ -373,7 +373,7 @@ if(MSVC)
 endif()
 if(_cas_bank_data)
   add_test(NAME waist_fit COMMAND skate3_waist_fit_tests "${_cas_bank_data}" "${CMAKE_SOURCE_DIR}")
-  set_tests_properties(waist_fit PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE) # (it uses every core)
+  set_tests_properties(waist_fit PROPERTIES SKIP_RETURN_CODE 77 COST 1000) # (the longest: started first)
 endif()
 add_executable(skate3_presentation_pose_tests presentation_pose_tests.cpp)
 target_link_libraries(skate3_presentation_pose_tests PRIVATE skate3_debug_viewer skate3_core)
@@ -446,11 +446,13 @@ endif()
 # BodySpin, BodyFlip) bit-exact against the private Rust reference trace
 # (research/private/air-reckoning-ref-stage); settings from db.big. The runner
 # skips (exit 0) when the trace or db.big is absent.
-add_executable(skate3_air_reckoning_tests air_reckoning_tests.cpp)
-target_link_libraries(skate3_air_reckoning_tests PRIVATE skate3_anim_host skate3_core)
 get_filename_component(_air_reckoning_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/air-reckoning-ref-stage/trace.txt" ABSOLUTE)
 set(_air_reckoning_db "${SKATE3_GAME_DATA_DIR}/big/db.big") # skate 3 files/prepared (cmake/Skate3GameFiles.cmake)
-add_test(NAME air_reckoning_vs_rust COMMAND skate3_air_reckoning_tests "${_air_reckoning_trace}" "${_air_reckoning_db}")
+if(EXISTS "${_air_reckoning_trace}") # (as the comparisons below: without its private recording a test could only skip)
+  add_executable(skate3_air_reckoning_tests air_reckoning_tests.cpp)
+  target_link_libraries(skate3_air_reckoning_tests PRIVATE skate3_anim_host skate3_core)
+  add_test(NAME air_reckoning_vs_rust COMMAND skate3_air_reckoning_tests "${_air_reckoning_trace}" "${_air_reckoning_db}")
+endif()
 # Air trajectory selector port (air_trajectory.*: TrajectorySelector 82D67848 /
 # 82D68800, world trajectory query 82E099A0, PhysicsAir launch scheduling and
 # the KnownAir 184/437 clock) word-exact against the private Rust recording
@@ -458,8 +460,6 @@ add_test(NAME air_reckoning_vs_rust COMMAND skate3_air_reckoning_tests "${_air_r
 # University package the recording's cropped retail triangles are also compared
 # with this decoder's RWCM triangles. Skips (exit 0) when the recording or
 # db.big is absent.
-add_executable(skate3_air_trajectory_tests air_trajectory_tests.cpp air_trajectory.cpp)
-target_link_libraries(skate3_air_trajectory_tests PRIVATE skate3_anim_host skate3_core skate3_assets)
 get_filename_component(_air_trajectory_reference
   "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/air-trajectory-ref-stage/out/air_trajectory_reference.txt" ABSOLUTE)
 set(_air_trajectory_university "")
@@ -471,8 +471,12 @@ elseif(SKATE3_STOCK_ASSET_ROOT)
     set(_air_trajectory_university "${_air_trajectory_installation}/maps/University.skate")
   endif()
 endif()
-add_test(NAME air_trajectory_vs_rust COMMAND skate3_air_trajectory_tests "${_air_trajectory_reference}"
-         "${_air_reckoning_db}" "${_air_trajectory_university}")
+if(EXISTS "${_air_trajectory_reference}")
+  add_executable(skate3_air_trajectory_tests air_trajectory_tests.cpp air_trajectory.cpp)
+  target_link_libraries(skate3_air_trajectory_tests PRIVATE skate3_anim_host skate3_core skate3_assets)
+  add_test(NAME air_trajectory_vs_rust COMMAND skate3_air_trajectory_tests "${_air_trajectory_reference}"
+           "${_air_reckoning_db}" "${_air_trajectory_university}")
+endif()
 # Grinds port (grind_world / grind_core / grind_game / grind_state: the static
 # University grind provider 82C1EAD8, the grind manager 82D8A828 / 82D8AB08 with
 # its contact / surface / balance / engagement / control / jumper leaves, the
@@ -501,10 +505,12 @@ add_test(NAME grind_vs_rust COMMAND skate3_grind_tests "${_grind_trace}" "${_air
 # word-exact against the private Rust trace (research/private/known-air-ref-stage,
 # the skate-core air/known functions through a recording runtime); settings from
 # db.big. Skips (exit 0) when the trace or db.big is absent.
-add_executable(skate3_known_air_tests known_air_tests.cpp air_trajectory.cpp)
-target_link_libraries(skate3_known_air_tests PRIVATE skate3_anim_host skate3_core)
 get_filename_component(_known_air_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/known-air-ref-stage/trace.txt" ABSOLUTE)
-add_test(NAME known_air_vs_rust COMMAND skate3_known_air_tests "${_known_air_trace}" "${_air_reckoning_db}")
+if(EXISTS "${_known_air_trace}")
+  add_executable(skate3_known_air_tests known_air_tests.cpp air_trajectory.cpp)
+  target_link_libraries(skate3_known_air_tests PRIVATE skate3_anim_host skate3_core)
+  add_test(NAME known_air_vs_rust COMMAND skate3_known_air_tests "${_known_air_trace}" "${_air_reckoning_db}")
+endif()
 # Deck wobble port (deck_wobble.hpp: SkateboardWobble 82BF2E48 / 82BF2F18 / 82BF2FB8
 # and the PostWipeoutCheck apply): the skate-core skeleton_output wobble tests and
 # the stock physics_deck_wobble settings from db.big (skipped when absent).
@@ -521,7 +527,9 @@ target_link_libraries(skate3_state_selector_tests PRIVATE skate3_anim_host)
 add_test(NAME state_selector_rust_tests COMMAND skate3_state_selector_tests)
 get_filename_component(_state_selector_trace
   "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/state-selector-ref-stage/selector-trace.txt" ABSOLUTE)
-add_test(NAME state_selector_vs_rust COMMAND skate3_state_selector_tests --vs-rust "${_state_selector_trace}")
+if(EXISTS "${_state_selector_trace}")
+  add_test(NAME state_selector_vs_rust COMMAND skate3_state_selector_tests --vs-rust "${_state_selector_trace}")
+endif()
 set(_state_selector_db "${SKATE3_GAME_DATA_DIR}/big/db.big") # skate 3 files/prepared (cmake/Skate3GameFiles.cmake)
 get_filename_component(_state_selector_listing
   "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/anim-collections/collections.tsv" ABSOLUTE)
@@ -586,7 +594,9 @@ if(EXISTS "${_air_reckoning_db}")
   add_test(NAME foot_ik_stock_settings COMMAND skate3_foot_ik_tests --stock "${_air_reckoning_db}")
 endif()
 get_filename_component(_foot_ik_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/foot-ik-ref-stage/trace.txt" ABSOLUTE)
-add_test(NAME foot_ik_vs_rust COMMAND skate3_foot_ik_tests --vs-rust "${_foot_ik_trace}")
+if(EXISTS "${_foot_ik_trace}")
+  add_test(NAME foot_ik_vs_rust COMMAND skate3_foot_ik_tests --vs-rust "${_foot_ik_trace}")
+endif()
 # ==== living world ==== the navmesh's tile-border bridges (a mesh built by the test) and the pedestrian locomotion
 # (living_world_locomotion.hpp) on the retail pedestrian bank and db.big's livingworld_entity_animation.
 add_executable(skate3_living_world_tests living_world_tests.cpp)
@@ -644,10 +654,12 @@ if(MSVC)
   target_compile_options(skate3_online_trigger_overlap_tests PRIVATE /W4 /WX /fp:strict /permissive-)
 endif()
 add_test(NAME online_trigger_overlap COMMAND skate3_online_trigger_overlap_tests)
-add_executable(skate3_board_animation_tests board_animation_tests.cpp)
-target_link_libraries(skate3_board_animation_tests PRIVATE skate3_anim_host skate3_core)
 get_filename_component(_board_animation_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/board-animation-ref-stage/trace.txt" ABSOLUTE)
-add_test(NAME board_animation_vs_rust COMMAND skate3_board_animation_tests "${_board_animation_trace}")
+if(EXISTS "${_board_animation_trace}")
+  add_executable(skate3_board_animation_tests board_animation_tests.cpp)
+  target_link_libraries(skate3_board_animation_tests PRIVATE skate3_anim_host skate3_core)
+  add_test(NAME board_animation_vs_rust COMMAND skate3_board_animation_tests "${_board_animation_trace}")
+endif()
 # ==== world DMOs ==== the dynamic-object census rules (world_dmos.hpp, research/WORLD_DMOS.md); data-free
 add_executable(skate3_world_dmos_tests world_dmos_tests.cpp)
 target_link_libraries(skate3_world_dmos_tests PRIVATE skate3_assets)
@@ -820,12 +832,16 @@ endif()
 add_executable(skate3_ground_riding_tests ground_riding_tests.cpp)
 target_link_libraries(skate3_ground_riding_tests PRIVATE skate3_anim_host skate3_core)
 get_filename_component(_ground_riding_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/ground-riding-ref-stage/trace.txt" ABSOLUTE)
-add_test(NAME ground_riding_vs_rust COMMAND skate3_ground_riding_tests "${_ground_riding_trace}")
+if(EXISTS "${_ground_riding_trace}")
+  add_test(NAME ground_riding_vs_rust COMMAND skate3_ground_riding_tests "${_ground_riding_trace}")
+endif()
 add_test(NAME ground_riding_stock_settings COMMAND skate3_ground_riding_tests --stock "${_air_reckoning_db}")
 # Speed wobble (SpeedWobble 82C0DBE8 / UpdateSpeedWobble 82C03638, research/SPEED_WOBBLE.md): the stock values per
 # physics mode and the port's speed_wobble against two TU3 recordings' deck roll (private stretches; skipped when absent).
 get_filename_component(_speed_wobble_tu3 "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/speed-wobble/tu3-wobble-stretches.txt" ABSOLUTE)
-add_test(NAME speed_wobble_tu3 COMMAND skate3_ground_riding_tests --tu3-wobble "${_air_reckoning_db}" "${_speed_wobble_tu3}")
+if(EXISTS "${_speed_wobble_tu3}")
+  add_test(NAME speed_wobble_tu3 COMMAND skate3_ground_riding_tests --tu3-wobble "${_air_reckoning_db}" "${_speed_wobble_tu3}")
+endif()
 
 # Wipeout owner port (wipeout.hpp: the request checks Ground 82D8F9E0 / Air 82D90358 /
 # plants / grind Post 82D43098 and WipeoutGround 300's state functions; skeleton_feedback.hpp:
@@ -841,8 +857,10 @@ if(EXISTS "${_air_reckoning_db}" AND SKATE3_HAS_P_skater_drives_s3skel)
   add_test(NAME wipeout_stock_settings COMMAND skate3_wipeout_tests --stock "${_air_reckoning_db}" "${SKATE3_P_skater_drives_s3skel}")
 endif()
 get_filename_component(_wipeout_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/wipeout-ref-stage/trace.txt" ABSOLUTE)
-add_test(NAME wipeout_vs_rust COMMAND skate3_wipeout_tests --vs-rust "${_wipeout_trace}" "${_air_reckoning_db}"
-         "${SKATE3_P_skater_drives_s3skel}")
+if(EXISTS "${_wipeout_trace}")
+  add_test(NAME wipeout_vs_rust COMMAND skate3_wipeout_tests --vs-rust "${_wipeout_trace}" "${_air_reckoning_db}"
+           "${SKATE3_P_skater_drives_s3skel}")
+endif()
 
 # ==== wallride ====
 # Wall ride feed (wallride.hpp: the wall probe 82C01F10 and its sixth StartBoard query,
@@ -856,7 +874,9 @@ target_link_libraries(skate3_wallride_tests PRIVATE skate3_anim_host skate3_core
 add_test(NAME wallride_rust_tests COMMAND skate3_wallride_tests)
 add_test(NAME wallride_stock_settings COMMAND skate3_wallride_tests --stock "${_air_reckoning_db}")
 get_filename_component(_wallride_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/wallride-ref-stage/trace.txt" ABSOLUTE)
-add_test(NAME wallride_vs_rust COMMAND skate3_wallride_tests --vs-rust "${_wallride_trace}" "${_air_reckoning_db}")
+if(EXISTS "${_wallride_trace}")
+  add_test(NAME wallride_vs_rust COMMAND skate3_wallride_tests --vs-rust "${_wallride_trace}" "${_air_reckoning_db}")
+endif()
 # ==== end wallride ====
 # ==== slide/revert ====
 # SlideGround 101 / RevertGround 102 port (slide_revert.hpp: RevertState Enter 82D43488 / Update
@@ -872,7 +892,9 @@ if(EXISTS "${_air_reckoning_db}")
   add_test(NAME slide_revert_stock_settings COMMAND skate3_slide_revert_tests --stock "${_air_reckoning_db}")
 endif()
 get_filename_component(_slide_revert_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/slide-revert-ref-stage/trace.txt" ABSOLUTE)
-add_test(NAME slide_revert_vs_rust COMMAND skate3_slide_revert_tests --vs-rust "${_slide_revert_trace}" "${_air_reckoning_db}")
+if(EXISTS "${_slide_revert_trace}")
+  add_test(NAME slide_revert_vs_rust COMMAND skate3_slide_revert_tests --vs-rust "${_slide_revert_trace}" "${_air_reckoning_db}")
+endif()
 # ==== end slide/revert ====
 # ==== plants ====
 # Plant states port (plants.hpp: Boneless 602, FootPlant 601 / the KnownAir footplant
@@ -881,10 +903,12 @@ add_test(NAME slide_revert_vs_rust COMMAND skate3_slide_revert_tests --vs-rust "
 # crate-private skate-game plant code over the read-only skate-core leaves, recorded
 # trajectory queries / grind surface probes) plus the stock settings from db.big.
 # Skips (exit 0) when the trace or db.big is absent.
-add_executable(skate3_plants_tests plants_vs_rust.cpp air_trajectory.cpp grind_core.cpp)
-target_link_libraries(skate3_plants_tests PRIVATE skate3_anim_host skate3_core)
 get_filename_component(_plants_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/plants-ref-stage/trace.txt" ABSOLUTE)
-add_test(NAME plants_vs_rust COMMAND skate3_plants_tests "${_plants_trace}" "${_air_reckoning_db}")
+if(EXISTS "${_plants_trace}")
+  add_executable(skate3_plants_tests plants_vs_rust.cpp air_trajectory.cpp grind_core.cpp)
+  target_link_libraries(skate3_plants_tests PRIVATE skate3_anim_host skate3_core)
+  add_test(NAME plants_vs_rust COMMAND skate3_plants_tests "${_plants_trace}" "${_air_reckoning_db}")
+endif()
 # ==== end plants ====
 # ==== offboard ==== (README "Off-board"; the TU3 off-board owner: BipedGround 500, board possession,
 # BipedAir 501 / LandingOnDeck 503). Each port replays its private Rust trace word for word
@@ -925,24 +949,30 @@ add_test(NAME offboard_possession_vs_rust COMMAND skate3_offboard_possession_tes
 add_executable(skate3_offboard_air_tests offboard_air_vs_rust.cpp offboard_contacts.cpp air_trajectory.cpp)
 target_link_libraries(skate3_offboard_air_tests PRIVATE skate3_anim_host skate3_core skate3_assets)
 add_test(NAME offboard_deck_catch COMMAND skate3_offboard_air_tests --deck-catch)
-add_test(NAME offboard_air_vs_rust COMMAND skate3_offboard_air_tests "${_offboard_stage}/air/trace.txt"
-         "${_air_reckoning_db}" "${_air_trajectory_university}" "${SKATE3_STOCK_ASSET_ROOT}")
+if(EXISTS "${_offboard_stage}/air/trace.txt")
+  add_test(NAME offboard_air_vs_rust COMMAND skate3_offboard_air_tests "${_offboard_stage}/air/trace.txt"
+           "${_air_reckoning_db}" "${_air_trajectory_university}" "${SKATE3_STOCK_ASSET_ROOT}")
+endif()
 # The viewer's off-board glue (offboard_owner.hpp: board SetTransform 82C0B2C8, the Biped skeleton
 # frames 82BDE060, the Biped hook targets, the driven collision policy 82D914B0, the skeleton line
 # tests 82DB63C0 over the University world).
-add_executable(skate3_offboard_integration_tests offboard_integration_vs_rust.cpp offboard_contacts.cpp air_trajectory.cpp grind_core.cpp)
-target_link_libraries(skate3_offboard_integration_tests PRIVATE skate3_anim_host skate3_core skate3_assets)
-add_test(NAME offboard_integration_vs_rust COMMAND skate3_offboard_integration_tests "${_offboard_stage}/integration/trace.txt"
-         "${_air_trajectory_university}")
+if(EXISTS "${_offboard_stage}/integration/trace.txt")
+  add_executable(skate3_offboard_integration_tests offboard_integration_vs_rust.cpp offboard_contacts.cpp air_trajectory.cpp grind_core.cpp)
+  target_link_libraries(skate3_offboard_integration_tests PRIVATE skate3_anim_host skate3_core skate3_assets)
+  add_test(NAME offboard_integration_vs_rust COMMAND skate3_offboard_integration_tests "${_offboard_stage}/integration/trace.txt"
+           "${_air_trajectory_university}")
+endif()
 # ==== end offboard ====
 # ==== hippy ==== (README "Off-board", hippy takeoff): the ProcessAnimAttributes 82BDA0D0 jump pass with the
 # HippyJumping strength suffix, and the viewer's dumped LandingOnDeck 503 takeoffs (State::enter, the
 # manager trajectory, Skeleton 82BE0858) against research/private/hippy-ref-stage/trace.txt; skips
 # (exit 0) when the trace is absent.
-add_executable(skate3_hippy_jump_tests hippy_jump_vs_rust.cpp offboard_contacts.cpp air_trajectory.cpp)
-target_link_libraries(skate3_hippy_jump_tests PRIVATE skate3_anim_host skate3_core skate3_assets)
 get_filename_component(_hippy_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/hippy-ref-stage/trace.txt" ABSOLUTE)
-add_test(NAME hippy_jump_vs_rust COMMAND skate3_hippy_jump_tests "${_hippy_trace}")
+if(EXISTS "${_hippy_trace}")
+  add_executable(skate3_hippy_jump_tests hippy_jump_vs_rust.cpp offboard_contacts.cpp air_trajectory.cpp)
+  target_link_libraries(skate3_hippy_jump_tests PRIVATE skate3_anim_host skate3_core skate3_assets)
+  add_test(NAME hippy_jump_vs_rust COMMAND skate3_hippy_jump_tests "${_hippy_trace}")
+endif()
 # ==== end hippy ====
 # ==== surfaces ====
 # TU3 surface types (surfaces.hpp, README "Surfaces"): the wheel surface vote 82C08818 ->
@@ -959,7 +989,9 @@ if(EXISTS "${_air_reckoning_db}")
   add_test(NAME surfaces_stock_settings COMMAND skate3_surfaces_tests --stock "${_air_reckoning_db}")
 endif()
 get_filename_component(_surfaces_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/surfaces-ref-stage/trace.txt" ABSOLUTE)
-add_test(NAME surfaces_vs_rust COMMAND skate3_surfaces_tests --vs-rust "${_surfaces_trace}" "${_air_reckoning_db}")
+if(EXISTS "${_surfaces_trace}")
+  add_test(NAME surfaces_vs_rust COMMAND skate3_surfaces_tests --vs-rust "${_surfaces_trace}" "${_air_reckoning_db}")
+endif()
 # ==== end surfaces ====
 # ==== respawn / camera ==== the TU3 checkpoint history (respawn.hpp: skate-core player/respawn.rs and
 # the skate-game respawn scene, probe query and teleport spawn) and the camera subject pieces
@@ -967,10 +999,12 @@ add_test(NAME surfaces_vs_rust COMMAND skate3_surfaces_tests --vs-rust "${_surfa
 # transform selection, the effective skeleton root) against the private Rust trace
 # (research/private/respawn-camera-ref-stage); skips when the trace is absent.
 get_filename_component(_respawn_camera_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/respawn-camera-ref-stage/trace.txt" ABSOLUTE)
-add_executable(skate3_respawn_camera_tests respawn_camera_vs_rust.cpp offboard_contacts.cpp air_trajectory.cpp)
-target_link_libraries(skate3_respawn_camera_tests PRIVATE skate3_anim_host skate3_core skate3_assets)
-add_test(NAME respawn_camera_vs_rust COMMAND skate3_respawn_camera_tests "${_respawn_camera_trace}" "${_air_reckoning_db}"
-         "${_air_trajectory_university}")
+if(EXISTS "${_respawn_camera_trace}")
+  add_executable(skate3_respawn_camera_tests respawn_camera_vs_rust.cpp offboard_contacts.cpp air_trajectory.cpp)
+  target_link_libraries(skate3_respawn_camera_tests PRIVATE skate3_anim_host skate3_core skate3_assets)
+  add_test(NAME respawn_camera_vs_rust COMMAND skate3_respawn_camera_tests "${_respawn_camera_trace}" "${_air_reckoning_db}"
+           "${_air_trajectory_university}")
+endif()
 # ==== end respawn / camera ====
 
 if(MSVC)

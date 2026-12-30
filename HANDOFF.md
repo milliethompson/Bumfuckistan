@@ -22,6 +22,69 @@ CURRENT STATE (2026-12-16; trimmed by the CE main session, user: "clean up the c
 - Releases: v.0.3.1 = playtest 280748 (GitHub release by the user, 2026-12-15); tag V.0.3.2 on 3a60ee2d. Tag V.0.3.4 on f27379b2. Playtest 671478 (2026-12-18). `shader-rewrite` merged 2026-12-17 (entry below); no held branch.
 
 ENTRIES, NEWEST FIRST
+MERGE UPSTREAM 25 COMMITS AT 44a25bd1 (SOUND-CRACKLE, CLOTHES-OWN-INSIDE, PBR-NORMALS, SPECTATE-DEBUG-CAM, TEST-PRUNE; THE TWO DAYTRYAN PR MERGES DEDUPED BY IDENTICAL HASHES) (2026-12-30, main, this session; user: "merge build and push")
+- New since our last push: sound-crackle (once the short sound queue runs dry, 85 ms stay queued in front too), clothes-own-inside (a garment's own linings stay hidden, everything else drawn from both sides), pbr-normals (pack items keep their normal maps close up, lit like the game's clothes), spectate-debug-cam (the debug camera works while watching someone online; config.ini spectate_notice), test-prune (a full test run takes half the time: 317 -> 295 tests, ~440 s -> ~339 s). Upstream also merged the same daytryan PR 21/22 we had already merged locally - identical commit hashes, so they deduped automatically with no duplication.
+- Only HANDOFF.md conflicted (their hand-off entries newest-first on top, ours below); everything else auto-merged. Semantic checks green: zero classic_effects stragglers, dress() fix intact, mods_check on[6] intact, Screen Effects row clean, add_foreign_pros + our Special/Custom Skaters blocks intact, spectate_cycle.hpp + spectate_notice present.
+- CHECKED: build/playtest AND build/game exit 0, 0 errors. Playtest ctest 100% passed 0 failed out of 295 (338.69 s) and game ctest 100% passed 0 failed out of 295 (336.30 s), both with a fresh disposable SKATE3_FILES (%TEMP%\ctestdata, hardlinked Skate3.iso + TU) plus his SKATE1_DATA/SKATE2_DATA ISOs; zero skip/no-ISO/missing messages in either log. Hidden smoke with the new exe: RUN_EXIT=0, SHUTDOWN clean validation_messages=0.
+- NOT checked: in-game look at the new features (sound queue behaviour, garment linings, pack-item normal maps, spectate debug camera) - he can try them on the deployed build. Their hand-overs' unchecked lists still stand from the previous merge (rays+bloom by hand, AMD/Intel, HDR, Vulkan 1.2, Party Play with rays, riding on park-editor pieces).
+- State: merge commit(s) on main, pushed origin main (fast-forward, never forced). Deployed to .TESTING BUILDS\Skate 3 Community Edition with the build stamp written (deploy procedure from the PR 21/22 entry).
+CLOSE GAME IN THE PAUSE MENU, NO XBOX WORDING (2026-12-29, GitHub PR 22 by daytryan, branch `menu-close-game`, merged by the CE main session;
+  user: "get the prs from github got some new stuff"; merged into CE main 2026-12-29)
+- Options > Close Game, the last row: asks first (No is picked), then closes as the window's X does. The game's texts no longer say Xbox LIVE, gamertag or
+  gamer card (`AptLocalization::use_plain_words`, all six languages); the Xbox LIVE tab reads Online; the party row is greyed (`party_row_works`).
+- Also fixed: a setting changed on a page still open as the window closes is saved; packing a long clip at the end holds the close watchdog.
+- Read whole before the merge. Tests: `crossbar`, `help_overlay`. NOT checked: Close Game in an online session.
+
+THE CHALLENGE MAPS SHOW EACH PLACE'S OWN MAP (2026-12-29, GitHub PR 21 by daytryan, branch `old-maps`, merged by the CE main session;
+  user: "get the prs from github got some new stuff"; merged into CE main 2026-12-29)
+- The Challenge Map, the Online Challenge Map and Party Play's show the map of the picked row's world: Skate 1, Skate 2 and its DLC, the Skate 3 DLC,
+  skate.School, a park's screenshot, Skate It (put together from its Quickplay menu). Read from the player's own data; without it the city map, as before.
+- `MissionHost::map_view`, `ChallengeMapModel::MapView`, `tools/deck_viewer/old_city_maps.hpp`. Tests: `old_city_maps`, `challenge_map_panel`, `online_places`.
+- Read whole before the merge. NOT checked: in the game by us; online with other players.
+
+CRACKLING SOUND WITH THE GAME IN FRONT (2026-12-29, branch `sound-crackle` on CE main 43e1782f, worktree `.CLAUDE WORKSPACES\skate3-ce-online-hardening`,
+  CE main session; user: "got a user whos audio is bugged asf", "It crackles", "Merge it"; merged into CE main 2026-12-29)
+- Once the sound has run dry, the game keeps 85 ms of it ready instead of 43 ms until it is closed. research/SOUND_PROGRESS.md, log 2026-12-29.
+- NOT checked: on the player's PC. Whether it is their cause is not known (their log's `ran dry K times` says it).
+
+PACK ITEMS' NORMAL MAPS: GONE CLOSE UP, BUMPS LIT AS DENTS, OWN LIGHT LEVEL (2026-12-29, branch `pbr-normals` on CE main 43e1782f, worktree
+  `.CLAUDE WORKSPACES\skate3-ce-pbr-normals`, session "Cosmetics"; user: "if you get too close it smooths and its normal map strenth is way too
+  high and the lighting shading is off, work on that first", "Merge it"; merged into CE main 2026-12-29)
+- Only the host PBR branch of renderer/shaders/map.frag (pack items with their own mesh or roughness / metal maps); the game's own clothes do not
+  go through it. Causes, fix and how to check them: research/modding/CUSTOM_COSMETICS.md 1b "Shader".
+- Checked in hidden runs, 1080p and 4K: panels tilted by the map match panels really tilted (2 / 255; swapped before), grey trousers as bright as
+  the game's own (1 %; 16 % darker before), the Dr. Martens' stitching and creases show at 4K where they were gone.
+- NOT checked: skating, online, night, Skate 1 / 2 / It worlds. Open: the Skate 2 terrain code in the same file uses the same `pbr_t` / `pbr_b`
+  frame without `pbr_side`, so its bumps may be lit the wrong way round too: not looked at.
+
+THE DEBUG CAM WORKS WHILE YOU WATCH SOMEONE ONLINE (2026-12-29, branch `spectate-debug-cam` on CE main 4ec3f10b, worktree `.CLAUDE WORKSPACES\skate3-ce-team-mode`,
+  session "Online"; user: "make it so when your spectating someone or watching someone play in spot battle or other game modes allow the debug cam to work atm it still
+  attached to the user", "merge it once the checks pass"; merged into CE main 2026-12-29)
+- Before: it opened, this game froze, and the view stayed on the watched player, whose camera is set once more after it (3a90efad, 12-05).
+- Now, in someone else's turn and in Spectate, it has the view and the game runs on. F2 / D-pad Left + right stick click: back to the player. B: the same in a round; in
+  free skate the skater is put on his board there, as always, and the watching ends. It closes by itself when the own turn starts. research/ONLINE.md, last section.
+- Checked: full build and ctest 309 of 309 with main 01129163; with 4ec3f10b main.cpp was compiled alone, no full build or test run. Two hidden games on a local server
+  with the real button pair and sticks from a pretend pad: free skate against the version before, and a whole Spot Battle (numbers in ONLINE.md).
+- NOT checked: a real controller, three or more players, a tournament commentator's F2, the sound from the camera's place, turn games other than Spot Battle.
+- Open, from reading only: on your own turn in a round it still freezes this game alone, and B puts the skater anywhere. Blocking it there is the user's call.
+
+TESTING TAKES HALF AS LONG (2026-12-29, branch `test-prune` on CE main 29d1c70f, worktree `.CLAUDE WORKSPACES\skate3-ce-flaky-tests`, side session of the CE
+  main session; user: "could you prune some of the tests, alot are old asf, keep them if you think its needed just testing takes a while yk"; merged into CE main 2026-12-29)
+- A full ctest takes 38 to 47 s here (ten at a time); before, 74 s on a quiet PC and 107 s on a busy one. 287 tests instead of 309.
+- Most tests are short (about 200 take under a second), so dropping old ones gains nothing. The time was in a few that did needless work:
+  - `foreign_cosmetics` (62 -> 38 s on small cores): 980 lines that measured and printed, with no check in them, are out. All 604 checks give the same results.
+    To measure again: `git show 29d1c70f:assets/tests/foreign_cosmetics_tests.cpp`. It reads each texture once.
+  - `waist_fit`: without the 53 pairs of Skate 3 marquee trousers it drew and never judged; on half the processor, beside the other tests instead of alone.
+  - `old_city_ambience` (41 -> 12 s): one bed per game in full, 20 s of each other one. Damage later in those beds goes unseen.
+  - `vulkan12`: a shader without a discard is validated once, not twice.
+- The 22 tests that could only skip here (and counted as passed) exist only where their private recording does: `*_vs_rust`, speed_wobble_tu3, the animation
+  graph replays, anim_pose_tu3_interpreter. The recordings are in skate 3 cpp's `research\private`; linked in for one run, all of them ran: 0 mismatches.
+- 39 tools that no test, script or target uses are no longer built each time (list: "tools by hand" in CMakeLists.txt). To get one:
+  `cmake --build build/game --config Release --target skate3_<name>`. A change that breaks one shows only then.
+- Checked: full build; ctest 286 of 286 in four full runs, two of them with the waist test apart (-E world_query_candidate, SKATE1_DATA and SKATE2_DATA set);
+  `old_city_ambience` still fails on a damaged ambience.big; two of the tools built on request.
+- Open: the build itself was not timed before and after.
+
 MERGED DAYTRYAN PR 21 (CHALLENGE MAP: EVERY PLACE SHOWS ITS OWN MAP) + PR 22 (PAUSE MENU: CLOSE GAME, NO XBOX WORDING) (2026-12-29, main, this session; user: "can u merge these, then build and push obv")
 - Both PRs were based on our exact merge base 41e7baef, so both merged with ZERO conflicts (merge commits 425d8893 old-maps, 03dc6c3d menu-close-game). Semantic checks green after: zero classic_effects stragglers (daytryan branched from upstream main, which still has the switch, but his changes do not reference it), dress() fix intact, mods_check on[6] intact, Screen Effects row clean, add_foreign_pros + our Special/CUSTOM Skaters blocks intact in pause_menu_host.hpp.
 - PR 21 (7 commits): the Challenge Map, the Online Challenge Map and Party Play show the picked place's OWN map - Skate 1, Skate 2 and its DLC, the Skate 3 DLC, skate.School, parks and Skate It - read from the player's own discs and packs; before, they all showed Skate 3's city. Without those files nothing changes. Adds challenge_map_panel_tests + old_city_maps_tests (315 -> 317 tests). Directly relevant to his prototype DLC maps.
@@ -108,18 +171,30 @@ RAY TRACING IN THE GRAPHICS OVERHAUL (2026-12-29, on main; branch `claude/ray-tr
   the build before, side by side.
 - Next, on the branch, not built yet: the presets after a second round of judging, softer sun shadows under a closed cloudy sky, docs/MODDING.md.
 
-CLOTHES ARE DRAWN FROM BOTH SIDES (2026-12-29, branch `clothes-both-sides` on CE main 671472dc, worktree `.CLAUDE WORKSPACES\skate3-ce-clothes`, session
-  "performance bugs"; user: "make clothing not do backface culling ples"; merged into CE main 2026-12-29: "it looks good merge it")
+CLOTHES ARE DRAWN FROM BOTH SIDES (2026-12-29, branches `clothes-both-sides` ("it looks good merge it") and `clothes-own-inside` (the linings
+  below; "Merge it"), both merged into CE main, worktree `.CLAUDE WORKSPACES\skate3-ce-clothes`, session "performance bugs"; user: "make clothing not do backface culling ples")
 - What a skater wears (tops, trousers, shoes, socks, hats, belts, wrist items, props, rings) shows its inside at a neck hole, a sleeve end, a hem or a skirt
-  instead of the background: `both_sides`, renderer/src/visual_map.cpp. On purpose unlike the game, which culls it all (research/CULLING.md section 5), so
+  instead of the background: `worn_material`, assets/src/skater_model.cpp. On purpose unlike the game, which culls it all (research/CULLING.md section 5), so
   this one is not a retail fix for skate 3 cpp. No switch.
 - As before: the body, the skin a shaped top leaves bare, hair, beard, piercings, board, glasses, full custom characters.
 - An inside face is lit with its normal turned round. One closer than 35 cm to the camera is left out: the Advanced Editor's Head Cam sits in the head.
+- `clothes-own-inside`: the insides a garment brings itself stay one-sided as in the game (`find_insides`, same file; how they are told apart: research/CULLING.md):
+  the strip behind a hem, a jacket's lining, a closed shell. The first merge drew their backs: the women's pack's pleated skirt got a pale hem where
+  its two layers cross, and a white line hung under Mark Appleyard's tee from behind. Each such sheet moves to a one-sided copy of its material, at most
+  one per item, and is drawn first: two draws an item, not one a sheet (a pack's studded belt would have made 1,076).
 - Skate 1 and 2 clothes and loose hems gain the most; many of Skate 3's own have modelled edges and look the same.
 - docs/MODDING.md and the Blender cosmetics kit say it too: a single sheet will do.
-- Checked at ab33ecca: full build; ctest 307 of 307 (-E world_query_candidate, SKATE1_DATA and SKATE2_DATA set); 199 clothes photographed before and
-  after: gaps filled, nothing lost.
-- NOT checked yet (waits for the graphics card): the 35 cm rule (82ee4184) in the Head Cam, the clothes in the sun and in motion, the women's pack, speed.
+- Checked for the first merge: before / after pictures of 199 clothes (gaps filled, nothing lost); from inside a cap and a Head Cam ride (as before); three
+  recorded rides frame by frame (no flicker); the user's skater and three men in the sun at University (at most 600 px of 2560x1440, nothing glows); insides
+  coloured on 458 of the game's clothes, 800 pictures: at openings, and the linings above.
+- Checked for `clothes-own-inside` with main 4ec3f10b: full build 0 warnings, ctest 292 of 292; the rule run over all 1,244 clothes of the game and 1,128 pack
+  items; 24 pictures against the original: skirt, belts and linings as before, the openings (unzipped hoodie, shorts, a tucked polo) still filled.
+  One run in University at the normal spawn with the user's skater and the pros: clean, 27 models loaded as before; the
+  skater's picture is the first merge's but for 11 pixels at the shoes.
+- Known, left: the strip under Ryan Gallant's hoodie that stands in for a tee shows its inside from below and behind, a white band (the original: a gap).
+- Speed: NOT measured. Six runs at 17:16 fell into the time the PC was hot and pinned to its small cores, so they do not count; `speed.sh` again when the user
+  says so (it needs a quiet PC).
+- Not checked: other players' clothes online (the same drawing code), an RTX-less or old card.
 
 THREE TESTS THAT FAILED NOW AND THEN, AND A HANG WHEN A VIDEO ENDS (2026-12-29, branch `flaky-tests` on CE main 5fc0db2e, worktree
   `.CLAUDE WORKSPACES\skate3-ce-flaky-tests`, side session of the CE main session; merged into CE main 2026-12-29)

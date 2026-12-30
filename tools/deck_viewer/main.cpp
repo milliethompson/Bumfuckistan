@@ -9277,6 +9277,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         bool online_roam_hold=false;
         const auto online_free_roaming=[&]{const auto& s=online_play::Session::instance();
             return online_free_roam&&s.in_game()&&!online_host&&!s.round_busy()&&!demo_round_playing();};
+        // ==== online ==== this game shows another player: a round's view is on them, or Player List > Spectate (the debug camera flies over it)
+        const auto online_watching_other=[&]{return online_free_watch!=0||(online_host&&online_host->running()&&online_host->view_player()!=online_host->local());};
+        bool debug_cam_watched=false; // so it was a frame ago: as it ends (the own turn starts) the debug camera closes
         // ==== demo mod options ==== the Mods > Other switches that change a run, as they are in force now: a played demo's are its file's and
         // a TAS run's its start's, never this game's. Online only free roaming (out of bounds also in the hold after it), No Board
         // Magnetism never.
@@ -20503,9 +20506,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if (photo_camera) g_location_photos->enter_camera = false;
                 const bool manual_camera_toggle = !requested_camera &&
                     (hotkey_pressed(assets::Hotkey::free_camera) || test_f2 || mod_toggle || photo_camera) && (debug_cam || !menu_up);
+                // ==== online ==== (user 2026-12-29: "when your spectating someone or watching someone play in spot battle or other game modes allow the
+                // debug cam to work") Over another player's view it is TU3's other state, "On (Game Unpaused)" (manual_cam.hpp): the game runs on and,
+                // in a round, B only leaves the camera. It closes as the watching ends: the own turn needs the pad and the view.
+                const bool watching_other=online_watching_other(),watch_over=std::exchange(debug_cam_watched,watching_other)&&!watching_other&&debug_cam;
                 if ((debug_cam || debug_camera_enabled || assets::host_graphics().debug_camera || photo_camera || requested_camera == true) && // (a mod's editor: the Challenge Maker's Place in World)
-                    (apply_camera_request || manual_camera_toggle)) {
-                    if(debug_cam){debug_cam_fov=debug_cam->frame.fov_degrees;debug_cam.reset();std::cout<<"DEBUG_CAMERA off (F2), the skater stays\n";}
+                    (apply_camera_request || manual_camera_toggle || watch_over)) {
+                    if(debug_cam){debug_cam_fov=debug_cam->frame.fov_degrees;debug_cam.reset();std::cout<<"DEBUG_CAMERA off ("<<(watch_over?"the watching is over":"F2")<<"), the skater stays\n";}
                     else{
                         load_manual_cam_tuning();
                         if(!debug_cam_tuning)std::cout<<"DEBUG_CAMERA unavailable: no Manual Cam tuning (debugmanager D7EDBD362D7D2152) in db.big\n";
@@ -20557,7 +20564,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     else if ((b_pressed || test_b || viewer.key_pressed(VK_ESCAPE)) && light_panel.title.empty()) {
                         const auto& c=debug_cam->camera;
                         debug_cam_fov=debug_cam->frame.fov_degrees;
-                        if (respawn && wipeout && graph && lab.skater()) {
+                        if(caster||(watching_other&&!online_free_watch))std::cout<<"DEBUG_CAMERA off, still watching\n"; // ==== online ==== no put-down in a round
+                        else if (respawn && wipeout && graph && lab.skater()) {
                             const float sn=std::sin(c.yaw),cs=std::cos(c.yaw);
                             viewer::marker::Mark t=rf::kIdentity;t[0]={cs,0.f,-sn,0.f};t[2]={sn,0.f,cs,0.f};t[3]={c.position.x,c.position.y,c.position.z,1.f}; // Ri, Up, At (the view's heading)
                             const rf::V4 start{t[3][0],t[3][1]+0.75f,t[3][2],0.f},end{start[0],start[1]-500.f,start[2],0.f};
@@ -20566,6 +20574,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             graph->request_checkpoint_stance(foot);
                             respawn->reply=rsp::Candidate{t,foot,false,0.f};teleport_reply_pending=true;manual_on_board=true;
                             demo_note_teleport(); // ==== demo files ====
+                            online_free_watch=0;online_free_lost=0;online_free_pinned=false; // ==== online ==== on his own board again: no longer spectating
                             std::cout<<"DEBUG_CAMERA spawn on board at "<<t[3][0]<<','<<t[3][1]<<','<<t[3][2]<<" heading "<<c.yaw*57.29578f<<" stance "<<foot<<" (cMsgSpawnPlayerAtPosition path)\n";
                         }else std::cout<<"DEBUG_CAMERA spawn: no game owner systems\n";
                         debug_cam.reset();camera_force_reset=true;
@@ -24056,7 +24065,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             const bool spawner_world_ticks=editor_world; // FE 55 and FE 53
             // ==== Movable HUD ==== the layout editor holds the game as the debug camera does (not an online game's, which runs on)
             const bool hud_editor_holds = assets::hud_editor_view().open && !online_play::Session::instance().in_game();
-            const bool held = paused || (menu_open && !poster_settling && !online_menu_overlay && !spawner_world_ticks) || scene_picker || debug_cam.has_value() || boot_seq.has_value() // the debug camera freezes the game; ==== startup sequence ==== the boot holds it
+            const bool held = paused || (menu_open && !poster_settling && !online_menu_overlay && !spawner_world_ticks) || scene_picker || (debug_cam && !online_watching_other()) || boot_seq.has_value() // the debug camera freezes the game (not another player's); ==== startup sequence ==== the boot holds it
                               || hud_editor_holds
                               || map_tutorial_wait // ==== career story ==== FrontEndState_MapTutorial over the game
                               || (menu && menu->presentation_locked()); // ==== challenge result ==== LockForPresentation: PauseMan::Push(6) under the result card
@@ -25089,7 +25098,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(plugin_view&&!debug_cam){viewer.set_gameplay_camera(*plugin_view);viewer.set_gameplay_camera_previous(plugin_view_previous.value_or(*plugin_view));
                     plugin_view_previous=plugin_view;frame_camera=*plugin_view;}
                 else plugin_view_previous.reset();
-                if(debug_cam){viewer.set_gameplay_camera(debug_cam->camera);viewer.set_gameplay_camera_previous(debug_cam->previous);} // ==== playtest ==== F2 debug camera (not recorded)
+                if(debug_cam){viewer.set_gameplay_camera(debug_cam->camera);viewer.set_gameplay_camera_previous(debug_cam->previous); // ==== playtest ==== F2 debug camera (not recorded)
+                    if(online_watching_other())frame_camera=debug_cam->camera;} // ==== online ==== the players are heard and named from it, as from a commentator's
 #if defined(SKATE3_HAS_CHALLENGE)
                 // ==== cutscenes ==== the cutscene's camera: the ICE take at the scene time (ICECameraMover; the story scenes' cameras are
                 // authored in world space), and the stream focus with it (User_ICESceneManager::StreamerControlConnect 0x82674560)
@@ -25275,7 +25285,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             viewer.set_presentation_motion({held?0.f:static_cast<float>(frame_seconds*(tas_run?tas_speed:1.0)),std::hypot(f(body[8]),f(body[9]),f(body[10])),
                 hud_input.available?hud_input.multiplier:1.f,(flags_2472&0x0080'0000u)==0u,reset_since_snapshot,
                 scene_picker||(menu&&(menu->replay_active()||menu->cas_open()||menu->photo_index()))||(story_nis&&story_nis->hold), // (hold: the career's photo scene)
-                (online_spectate_camera||caster_cam||plugin_view)&&!debug_cam?static_cast<float>(frame_seconds):1.f/60.f, // (those views pass the last frame's camera, not the last tick's)
+                online_spectate_camera||caster_cam||plugin_view?static_cast<float>(frame_seconds):1.f/60.f, // (those views pass the last frame's camera, not the last tick's)
                 online_spectate_camera||caster_cam?std::nullopt:classic_bail});
             TransformSnapshot snapshot;
             snapshot.sim_tick = lab.ticks();
@@ -26399,7 +26409,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             // led its camera by a frame's travel, which shook with every uneven frame time. Only while that camera is
                             // the one on show (not a scene's shot or another view set after it). SKATE3_ONLINE_LATE_CAMERA=1: as before (A/B).
                             {static const bool online_late_camera=[]{char* e=nullptr;std::size_t n=0;const bool on=_dupenv_s(&e,&n,"SKATE3_ONLINE_LATE_CAMERA")==0&&e&&*e=='1';std::free(e);return on;}();
-                                if(!online_late_camera&&!caster_cam&&frame_camera&&online_spectate_previous&&frame_camera->position.x==online_spectate_previous->position.x&&frame_camera->position.y==online_spectate_previous->position.y
+                                if(!online_late_camera&&!caster_cam&&!debug_cam&&frame_camera&&online_spectate_previous&&frame_camera->position.x==online_spectate_previous->position.x&&frame_camera->position.y==online_spectate_previous->position.y
                                    &&frame_camera->position.z==online_spectate_previous->position.z&&frame_camera->yaw==online_spectate_previous->yaw&&frame_camera->pitch==online_spectate_previous->pitch){
                                     viewer.set_gameplay_camera(sc);viewer.set_gameplay_camera_previous(*online_spectate_previous);frame_camera=sc;}}
                             online_spectate_focus=std::array<float,3>{view.root[12],view.root[13],view.root[14]}; // the stream focus follows the watched skater (the next frame's)
