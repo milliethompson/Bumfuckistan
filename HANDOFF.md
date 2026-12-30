@@ -28,6 +28,13 @@ MERGE UPSTREAM 25 COMMITS AT 44a25bd1 (SOUND-CRACKLE, CLOTHES-OWN-INSIDE, PBR-NO
 - CHECKED: build/playtest AND build/game exit 0, 0 errors. Playtest ctest 100% passed 0 failed out of 295 (338.69 s) and game ctest 100% passed 0 failed out of 295 (336.30 s), both with a fresh disposable SKATE3_FILES (%TEMP%\ctestdata, hardlinked Skate3.iso + TU) plus his SKATE1_DATA/SKATE2_DATA ISOs; zero skip/no-ISO/missing messages in either log. Hidden smoke with the new exe: RUN_EXIT=0, SHUTDOWN clean validation_messages=0.
 - NOT checked: in-game look at the new features (sound queue behaviour, garment linings, pack-item normal maps, spectate debug camera) - he can try them on the deployed build. Their hand-overs' unchecked lists still stand from the previous merge (rays+bloom by hand, AMD/Intel, HDR, Vulkan 1.2, Party Play with rays, riding on park-editor pieces).
 - State: merge commit(s) on main, pushed origin main (fast-forward, never forced). Deployed to .TESTING BUILDS\Skate 3 Community Edition with the build stamp written (deploy procedure from the PR 21/22 entry).
+PLAYTEST 825969 (2026-12-29, CE main 44a25bd1; user: "if everything weve done today is in main, including upstream, ... build the playtest, do it fast").
+  Replaces 951463, which is release V.0.5.4.
+- Everything merged after 951463: the entries between this one and PLAYTEST 951463. Notes since V.0.5.4: build-dist\discord-825969.md.
+- Not in it: `skate1-2-physics`, `linux-support`, `quick-pop-research`. GitHub main is the same code.
+- Joins 0.3.9 servers only. build-dist\playtest refreshed in place, signed (build-dist\sce-release-825969.sig). Not zipped.
+- Checked: all 294 tests on this code and all launcher tests; the exe's hash; signed; one hidden, silent, offline run of the playtest's own exe: University loads, 1,200 frames, clean end. NOT checked: by hand, launcher.exe on a real screen, online with other people, ray tracing with everything merged.
+
 CLOSE GAME IN THE PAUSE MENU, NO XBOX WORDING (2026-12-29, GitHub PR 22 by daytryan, branch `menu-close-game`, merged by the CE main session;
   user: "get the prs from github got some new stuff"; merged into CE main 2026-12-29)
 - Options > Close Game, the last row: asks first (No is picked), then closes as the window's X does. The game's texts no longer say Xbox LIVE, gamertag or
