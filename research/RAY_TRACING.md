@@ -56,6 +56,11 @@ Settings: Game Settings > Mods > Graphics Overhaul > Ray Tracing (`modding/src/b
   level), the scene pass up to its depth pre-pass, `record_rays`, the rest of the scene pass.
 - `build_ray_world` reads the map back from the card once, sorts its triangles by cell set and kind (`ray_kind`: solid, cut out, glass; not there: skies, glow cards, water, painted
   decals) and builds them compacted. Switching every row off frees all of it.
+  Since 2027-01-01 it runs at the end of a map's load (`load_ray_world`), its loading screen still moving, and the ray programs are made there too (3 s at the first start after an update, a few ms later). At the first
+  load the mods have not set their options yet: the mask the map was last drawn with says whether it had rays. In a map's first frame (a row switched on later) everything stands still for it: 489 ms at University
+  and 1443 in San Vanelona before, 188 and 557 in the frame now: as many structures at once as 64 MB of scratch hold (297 -> 50 and 566 -> 132 ms), the lists on all threads. All of a map's structures lie in a few buffers, not
+  each in memory of its own: no faster to trace (10.15 against 10.18 ms at University, High), some 500 allocations fewer. The map's first frame: 626 -> 123 ms at University, 1525 -> 301 in San Vanelona. The loading
+  screen's own frames pass through `prepare_rays` too and must leave by its first line (`!p.show_map`): one that went on freed the structures under the build, and the game crashed on its first load.
 - Not with a bent map, Performance Mode, the photo and the menus' own pictures: those are drawn as before.
 - Test aids: `SKATE3_RAYS=<bits>` (these rays whatever the settings say), `SKATE3_RAY_TRACING=0` (the device without any of it), GPU_PASSES marks 32 .. 37.
 
@@ -85,9 +90,9 @@ User, 2026-12-29: "make sure the things that are designed to be emissive like th
 
 User, 2026-12-29: "also make it work with the weather effects". All from the frame block's `host_weather_*`; nothing of it is in a dry frame's shader.
 
-- **Wet ground and puddles**: the screen trace goes first (it has the skater, the fairy lights, the snow in it), the rays' picture takes the probe's and the clouds' place where the trace
-  finds nothing. It is moved with the rain's rings and softened on ground that is only damp. With Reflections on a puddle is nearer to water's own Fresnel share (0.08 + 0.72 F, for
-  0.32 .. 0.85 without; user: "the reflections are too strong").
+- **Wet ground and puddles** (reworked 2026-12-30, section 11): with Reflections on, the rays alone, the sky's too (section 10). No screen trace: that is the last picture as one
+  sharp mirror. (So the fairy lights and falling snow, which no ray meets, are not in a puddle then.) Damp ground keeps six tenths of its bumps and spreads over 12 x 12 pixels; in standing
+  water the ray goes off the rain's rings and small waves. Strength: damp 0.05 + 0.4 F, a puddle 0.08 + 0.75 F (0.32 .. 0.85 without rays; user: "the reflections are too strong").
 - **What a ray hits** is wet or under snow as the picture has it (`ray_weathered`, by the weather's own map of what stands over a place), and veiled by the fog and the haze (`veiled`).
 - **Clouds**: the sun and the sky's light as `host_weather_overcast` has them; the sun's shadow up to six times softer.
 - **Lying snow** takes the live light with the rays in it; on the lightmap's light, the occlusion. Nobody is in the depth pre-pass then, so characters keep the ordinary light.
@@ -104,30 +109,66 @@ Test aid: `SKATE3_RAYS=272` (16 + 256) shows every surface as a reflection would
 
 User, 2026-12-29, in a San Vanelona tunnel at night with Path Tracing: "yo this is rlly bad looking allow low med high for raycount ect". One path a pixel and no memory left dark blotches.
 
-- **Over the frames** (`ray_history.frag`, half size, 32-bit): this frame's paths are added to the last 32 frames', found again through the last frame's view-projection and kept where the
+- **Over the frames** (`ray_history.frag`, half size, 32-bit): this frame's paths are added to the last 32 frames' (Medium 48, Low 60: below), found again through the last frame's view-projection and kept where the
   distance there fits. The count of frames sits in the lowest six bits of the distance. What moves, and what comes into view, begins anew and leans on the smoothing. Paths take other
   directions every frame (`what.y`), so section 1's "nothing depends on the frame" holds for the sun, lamps and occlusion alone: two renders of one replay differ by less than the eye sees.
 - **Bounces aim at the lights** (`near_light`): each surface a path meets picks one of the lamps and glowing things round it by its share and sends one ray there. Before, a glowing thing
   counted only when a path met it by chance, which made most of the blotches, and lamps shone through walls.
 - **Small glowing things are lamps**: under 1 m2 their light is up to 3 x what their picture shows (HOST; a screen cannot show how bright a tube is).
 - **Closed places**: the skater and props take the share of the sky's light the paths find round them (`s3_ray_share`, 0.1 .. 1); before, the skater stood pale in a black tunnel. And its colour (2026-12-31): as far as the light found cannot be the sky's (its least channel against the sky's own colour), they take that colour instead of the sky's, however bright the place is (`s3_ray_tinted`); a white shirt stood grey-blue in San Vanelona's tunnel of red lamps. A tall prop with nothing near behind it takes the light of the ground it stands on. Open: a prop gets no direct light from what glows, only the bounced (it is not in the pre-pass).
-- **Ray Quality** (row under Path Tracing, the replay's Graphics tab, `ray_quality`, Medium at the start; `ray_qualities`):
+- **Ray Quality** (row under Path Tracing, the replay's Graphics tab, `ray_quality`, Medium at the start; `ray_qualities`). Since 2026-12-31 the three differ in time (user: "make the low mid high
+  presets make an actuall dif in prof"). Before, a settled pixel sent the same rays at each of them, and Low, Medium and High lay within 0.7 ms of 11.4 (University), so what they differ in now is how
+  many pixels are traced:
 
-  | | sun / lamp rays | occlusion rays | paths x bounces | glowing things | smoothing steps |
+  | | sun, lamps, occlusion | paths and glowing things | new pixel: paths x bounces, picks | smoothing | reflections |
   |---|---|---|---|---|---|
-  | Low | 1 | 2 | 1 x 2 | 1 | 4 |
-  | Medium | 1 | 2 | 2 x 2 | 2 | 4 |
-  | High | 2 | 4 | 4 x 3 | 4 | 3 (finer) |
+  | Low | at half size, the mean at every pixel | one of 4 x 4 pixels | 2 x 2, 2 | 3 + 1 steps | rough ones at a quarter, glass and wet ground at half size |
+  | Medium | as Low | one of 3 x 3 | 2 x 2, 2 | 3 + 1 | rough ones at half size, glass and wet ground at every pixel |
+  | High | a ray at every pixel | one of 2 x 2 | 2 x 3, 4 | 3 + 1 | as Medium |
 
-  That is the table as it was made. Since 2026-12-30 (section 9) the paths are half as many, High's second sun and lamp ray goes out at shadow edges alone, and where the frames before have plenty it is
-  one path and one glowing thing a pixel.
+  Once the frames before have plenty (12 frames) it is one path and one glowing thing at each level. Ultra and rendered videos have none of the savings.
 
-  Test aid: `SKATE3_RAY_QUALITY=0..2`.
+  Measured 2027-01-01 (City Dusk, everything on, 2560 x 1440, no anti-aliasing, still camera, tries in pairs within one run; before: the levels of 4b8b1368, by their switches off in an earlier run of the same night):
+
+  | ms a frame (fps) | High | Medium | Low | before: High, Medium |
+  |---|---|---|---|---|
+  | University | 9.5 (106) | 7.0 (144) | 6.2 (162) | 10.8, 10.7 |
+  | San Vanelona | 11.0 (91) | 7.0 (143) | 5.8 (171) | 13.1, 12.6 |
+  | Industrial by the sea | 8.6 (117) | 5.7 (174) | 5.2 (193) | 10.2, 9.9 |
+
+  **Open**: in two long comparison runs (sweeps with `rays=` tries, so several copies of each program) one pass alone went to 2.5 to 3.5 times its time some 30 s in and stayed there: High's light pass at University
+  (2.2 -> 7.7 ms, T12_uni), the reflections in San Vanelona (1.1 -> 3.4, H13_sv1). Not once in 12 plain runs of 4600 frames since, six with the programs in the saved pipeline cache and six without
+  (`SKATE3_RAY_CACHE=0`), nor in the other sweeps. Not explained; if a player's frame rate drops half way with rays on, look at GPU_PASSES for one pass alone.
+  - **The first rays** (`ray_light.frag` FIRST, MEAN): one ray for 2 x 2 pixels, at another corner of the 2 x 2 for each neighbour, so a shadow one pixel wide falls on some whichever way it runs. Then each pixel
+    takes the mean of the 5 x 5 round it that lie on its own plane, the outer ones by 1/4 and 3/4: all 16 directions count the same, and a wide soft edge is smoother than High's 4 x 4 blocks. The four pixels
+    of a 2 x 2 share the reads and hand round finished sums (0.45 to 0.8 ms less than handing round the samples). Where less than a quarter of the 5 x 5 is on its plane (leaves, wire) it is the mean by nearness in depth; where nothing is, a ray of its own.
+  - **Rough reflections** (`ray_mirror.frag` what.y 2, `ray_blur.frag` reflections): the same directions as with one ray for 2 x 2 pixels, but in a pass where all four pixels of a 2 x 2 work (before, three of four
+    stood idle), and their mean made once at half size, not by up to 25 looks for every pixel of the world.
+  - **Low's reflections** (what.y 2 with z 0, then way 4, `mirror_mean`): a rough surface's rays at a quarter, packed into the corner of the half-size picture, then the mean of 4 x 4 of them; where fewer than 12 of
+    the 16 directions are of a pixel's surface, its 2 x 2 sends four rays of its own. Softer where a thing touches a shiny floor. Not for Medium and High: there it would be seen.
+  - **Each rough ray reads the picture it meets as wide as its share of the cone** (`RAY_SOFT`), at every level: in the model the change from frame to frame falls from 5.7 to 3.7 of 255.
+  - **Settled light rests longer** (`ray_bounce.frag` REST): from 60 frames on one frame of four in place of two, more than 12 m from the skater (nearer, his fading soft shadow lasted longer). `ray_history.frag`
+    counts to 63 for it; a new ray weighs as before. 0.4 to 0.55 ms at High. Tried and not taken: the same for the glowing things, whose shadows are sharp: the skater's own was up to half off.
+  - **More frames at Low and Medium** (`RayQuality::frames`, 60 and 48): they draw nearly twice as many in the same time, and their fewer, larger paths left soft blotches on shaded walls by day.
+  - **A third and a quarter** (`RayQuality::part`, `ray_part.glsl`). By a CPU model (2026-12-31, the hub's notes folder, rt-deep-dive/audit-2026-12-31/noise.md) noise goes with the smoothing's steps and
+    softness with steps x size: with High's 3 + 1 at all three, Medium's settled flicker is 1.1 and Low's 1.2 of High's, 0.2 % of the light at most, and the shadow at the foot of things stays (with 4 + 1 at
+    a quarter it was nearly gone). A second path on pixels with less than 12 frames takes a quarter to a third off the flicker in motion for 6 % more rays.
+  - **Which pixel of the 3 x 3 or 4 x 4** (`whole_of`): the middle one where they are one plane; beside a rail or a post, by turns as on a chessboard, the one nearest to the camera and the farthest. Always the
+    middle one lost and found thin things as the camera moved: in the model 25 to 33 % of the light on thin rods went and came, 9 to 11 % this way. By turns everywhere dragged the light along flat ground, 15
+    pixels off its place from the skater's low camera (4 now), and sent up to a fifth more rays. The history adds how far a place has moved to its own pixel, whichever of the block it stands for.
+  - The pictures are made as large as the level needs them (`ray_made_for`): Low has 80 MB at 2560 x 1440, High 160. Another level waits for the card once.
+  - **Tried and dropped**: rays again wherever the half-size ones round a pixel do not agree: 0.6 ms SLOWER than a ray for each pixel at University, nothing gained at High. By night each sample asks another lamp, so
+    a third to two thirds of the picture never agrees.
+  - **High's second ray at shadow edges went** (4000000000, `ask_again`, 2026-12-30 and 31): only the 2 x 2 that did not agree sent it, so edges came out harder and thin shadows paler (a line one pixel wide lost 29 %
+    of its darkness in the model). One ray a pixel is nearer to the truth, and takes less.
+
+  Test aids: `SKATE3_RAY_QUALITY=0..3`; `SKATE3_RAY_LEVEL=<eleven numbers with dots>` (`RayQuality`'s, in its order) for a whole run; in a sweep `quality=`, `level=` and `without=<host_rays bits>`. A try that changes the
+  level begins the light over the frames anew: `SKATE3_PERF_WINDOW=90` and `SKATE3_PERF_SETTLE=42`.
 
 Rough surfaces (user's screenshot, 2026-12-29: the kerb and the asphalt of San Vanelona showed the cafe's awning and the street lamps as clear as glass, weather off): one exact mirror ray for
-every material with a reflection, where the game's cube maps were soft by themselves. Now only glass and wet ground get that ray. Everything else gets one of 16 directions in a cone of 0.12
-round it, a different one for each pixel of 4 x 4 (`ray_mirror.frag`; distance written negative), and `s3_read_rays` takes the mean of 4 x 4, which has all 16 in it: no noise, no history,
-the same one ray a pixel (below Ultra, since 2026-12-31, one for 2 x 2 pixels and the mean of 8 x 8: 2000000000 in section 9). What finds nothing shows the sky (section 10). The one width for all materials is HOST: nothing in the game says how rough one is.
+every material with a reflection, where the game's cube maps were soft by themselves. The first answer, one cone of 0.12 for all but glass and wet ground, gave way to each surface's own bumps and
+grain (section 11) when the two came together on 2026-12-31. What finds nothing shows the sky (section 10).
+Below Ultra a rough surface's rays go out at half size or less (section 6), by the same bumps and grain.
 
 Skate 1's and Skate 2's own shaders: every build of this branch before 2026-12-30 was configured without `SKATE1_RENDER_BIG` / `SKATE2_RENDER_BIG` (SHADER_LEAN.md 38), so San Vanelona and the
 Skate 1 maps were judged and measured with map.frag's stand-in, not as players see them. University and DownTown are not touched by it. To look at again there: the reflections' brightness (0.45),
@@ -136,8 +177,8 @@ the tunnel, the presets. A right build says `WORLD_PROGRAMS ... without one: non
 ## 7. Rendered videos
 
 User, 2026-12-29: "get it in the render video thing". Render Video (the Replay Editor's, the Advanced Editor's too) has a row Ray Tracing: As in Game (what the game or the edit has), Off, Low, Medium,
-High, Ultra; any but the first two is all of it with Path Tracing, whatever the game has on. The headless copy gets `--render-rays off|low|medium|high|ultra` (`render::host_video_rays`, taken
-over the settings in host_graphics.cpp). Ultra is the videos' alone: 4 shadow rays, 8 paths x 4 bounces, 4 glowing things a pixel; over 9 million pixels (4K with supersampling) High takes
+High, Ultra; any but the first two is all of it with Path Tracing, whatever the game has on. The running game draws the video (REPLAY_STUDIO.md 8): it sets `render::host_video_rays` for the
+render's length (taken over the settings in host_graphics.cpp); the command line and Export to Blender's headless copy have `--render-rays off|low|medium|high|ultra` for it. Ultra is the videos' alone: 4 shadow rays, 8 paths x 4 bounces, 4 glowing things a pixel; over 9 million pixels (4K with supersampling) High takes
 its place, for one draw of two seconds is a lost card to Windows. Path Tracing still needs Dynamic Lighting. A captured frame waits for its own shaders (`wait_for_ray_set`), so the rays are
 there from the first frame. Test hook: SKATE3_TEST_DEMO_RENDER_RAYS=0..4 beside SKATE3_TEST_DEMO_RENDER.
 
@@ -155,6 +196,10 @@ ray tracing: god_rays.frag and lamp_rays.frag with their shadow maps, as before 
   "the fuzzing when moving was insane arround the lights"; with it gone: "its gone good shit"). To bring it back it would need its own light over the frames.
   Measured with the camera moving at University (the picture with shafts minus the one without, the top sixth of it): brightness 25.8 with the signs' light, 7.3 without, 6.9 by the shadow maps;
   roughness (its distance from its own smooth self) 7.2, 4.7 and 7.4. A mean over the whole picture does NOT show this fuzz: compare that layer, or a piece round the lights.
+- **No white veil** (2027-01-01, user: "re work all the current presets in order to make them look good with rtx on and off"): down a long street toward the sun the light in the air added up to
+  half the picture, and DownTown's far houses went in Spring Morning, Misty Dawn, Summer Haze, Overcast, Big Sky, Harvest Gold and Golden Hour. It now covers at most 0.2 of the picture (`most`);
+  a beam that covered 0.1 covers 0.086. The far houses' contrast / brightness, without rays, before, now: Spring Morning 49 / 141, 34 / 204, 43 / 168; Misty Dawn 20 / 158, 23 / 214, 19 / 184.
+  At 0.12 little more came back (46 / 157). Lamps and lightning are added after it, as before. Pictures of these two only: the other presets have none with the limit yet.
 - **How fine**: steps to the sun 4 / 6 / 8 / 16 and rays a lamp 1 / 2 / 2 / 6 at Low / Medium / High / Ultra (`begin_traced_shafts`).
 - **Weather**: thicker air (`thickness`: the Fog row's, and the rain's and snow's own haze) takes more light. Under closed cloud there is no sun to cut (as before); a lightning flash
   sends its own shafts from the strike.
@@ -163,7 +208,7 @@ ray tracing: god_rays.frag and lamp_rays.frag with their shadow maps, as before 
 ## 9. The rays made faster
 
 User, 2026-12-29 / 30: "i want the rtx running a lot better"; "can u make it go faster pls and then push the fix". Every way below has a switch (`PerfBit`; `SKATE3_PERF_OFF`, `SKATE3_PERF_ON` and a
-sweep's off= / on= take the hex value); `SKATE3_PERF_OFF=BEFF87FD000` is all of them off (before the third round, 2026-12-31: CFF87FD000).
+sweep's off= / on= take the hex value); `SKATE3_PERF_OFF=3FEFF87FD000` is all of them off (before Ray Quality's: BEFF87FD000; before the third round: CFF87FD000).
 
 | Value | What |
 |---|---|
@@ -175,13 +220,13 @@ sweep's off= / on= take the hex value); `SKATE3_PERF_OFF=BEFF87FD000` is all of 
 | 8000000 | no light pass where the rays give neither sun, lamps nor occlusion |
 | 100000000, 200000000 | the world pass and a map's loading: the lean pipeline on every map; no program compiled that only a material's name asks for |
 | 400000000, 800000000 | reflections: one surface search for 2 x 2 pixels; wet ground sends a ray only where it reflects |
-| 4000000000 | a second sun and lamp ray only where the 2 x 2 round the pixel did not agree on the first (`ask_again`) |
 | 8000000000 | High: one path and one glowing thing a pixel where the light has settled |
+| 40000000000, 100000000000, 200000000000 | Ray Quality's savings (section 6): paths at a third or a quarter; the first rays at half size; rough reflections in a half-size pass (takes 2000000000's place) |
+| (no switch) | each ray program holds only its own way's code (`WAY`, constant 2): 0.2 ms at High; the reads of `whole_of`, the history and the smoothing with no loop round them |
 | 2000000000 | Rough reflections: one ray for 2 x 2 pixels, their mean over 8 x 8; a thing narrower than two pixels sends its own (needs 400000000). Not at Ultra or in a rendered video. On since 2026-12-31: rides at Medium show no added flicker |
 | 10000000000 | one planar picture for one waterline, with the rays off too: Industrial's sea, lifted to its waterline, was drawn twice |
 | 80000000000 | with rays: the water's planar pictures after the depth pre-pass, and none where it left no water in sight (VK_EXT_conditional_rendering; off for a whole run: not asked for) |
 | 20000000000 | with rays: the Christmas trees' depth first, then the front needle card alone |
-| 1000000000 | OFF by default, it changes the picture and saves nothing: wet ground by the last frame's picture. Two blind readers (2026-12-31) split: truer colours in it, but at a wet kerb by a lamp a sparkle, and the wall's stains over the slabs like glass |
 
 **Measured** (2026-12-30, University by the strings of lights, City Dusk, everything on, Ray Quality High, 2560 x 1440, no anti-aliasing, still camera, card at 1860 to 1980 MHz; a sweep in one run,
 medians, 4 or 5 pairs; built BEFORE the last two switches (4000000000, 8000000000), and 40000 off throughout):
@@ -203,6 +248,9 @@ medians, 4 or 5 pairs; built BEFORE the last two switches (4000000000, 800000000
 The last two switches together, same camera path before and after, 7 frames each: the change from frame to frame 16.09 against 16.06 of 255, the same frame 0.6 of 255 apart. Not to be seen.
 
 The commit of the last two switches says 33.2 ms for all off: that was read from the unfinished run; 36.0 is the whole run's.
+
+**Tried later and dropped** (2026-12-31, PERFORMANCE.md section 26): opacity micromaps for the leaves (slower in full sun), the sun at a hit by the world's shadow map, no copy for the wet ground with
+rays on, the rays' sky cube at 60 faces a second.
 
 **Measured again** (2026-12-31, build 74575864, City Dusk, everything on, 2560 x 1440, no anti-aliasing, still camera; ms a frame, tries in pairs within one run; all of them on driifty's PC):
 
@@ -243,3 +291,25 @@ another place; soft surfaces took it by share. Now a ray that meets nothing show
   A ride at 4 m/s in San Vanelona, 25 frames: second difference 42.01 before, 42.03 after. Rays off, before against after: Industrial 0.002 of 255 apart, University 0.00 where nothing moves, San Vanelona 0.9 to 1.4
   (at most a step or two everywhere; the same build twice is 0.7 apart there).
 - `ray_mirror.frag` marks nothing any more: a pixel with a distance has its whole reflection. An old `ray_mirror.spv` in a sweep folder still writes -1 and shows black.
+
+## 11. Reflections follow the surface
+
+User, 2026-12-30: "issues lighting reflections are innacurate too shiny, its like it doesnt take the normal into account so its just like a perfect mirror, it looks super unrealistic".
+Branch `ray-reflection-bumps`.
+
+- **Causes.** `ray_mirror.frag` sent one ray off the triangle's flat normal: no normal map, no gloss map, the same sharp picture on tiles, brushed metal and glass. Skate 3's and Skate 2's
+  programs reflect as strongly square on as at a glancing angle (RECOVERED; only Skate 1's have a `fresnel_exponent`): over a small blurred cube nobody sees it, a sharp picture makes a chrome
+  plate of every window. On wet ground the screen trace went first, one sharp mirror again, and grass was wet ground like any other.
+- **The bumps** (RECOVERED, `surface_of`): N' = normalize(T x + B y + N z) with (x, y) = 2 (normal.xy + detail.xy) - 2, z = 2 normal.z - 1, T = cross(B, N) w. No detail map in Skate 1's and
+  the `_simple` programs.
+- **The grain**: the power of the sun's highlight on that surface, 290 x the gloss map's green + 10 (Skate 2 keeps half of it there), one number a material in Skate 1 (bank word 62), as facets
+  that lean sqrt(2 / (2 + power)). The sixteen pixels of a 4 x 4 block each take another of them, the world pass takes the block's mean (`s3_ray_block`): the same picture every frame. Glass too; with 2000000000 on, dry ground
+  and walls by one ray for 2 x 2 pixels and their mean over 8 x 8.
+- **Strength** (HOST): 0.4 of the game's own square on, all of it at a glancing angle (Schlick's fifth power). Not on Skate 1's programs.
+- **Street lamps on wet ground** (`lamps_in`, HOST): sixteen rays would meet a lamp by chance, and a wet street at night without their glints looks dry. Their light off the grain toward the
+  eye (Beckmann), a shadow ray each where it is worth one, at a fiftieth and never above white: at its true strength every glint stood in a white pool. On dry ground, as in the game, none.
+- **Grass and earth** (`visual_material_flags::soft_ground`, by the diffuse map's name): darker when wet, no puddles, no mirror. With and without rays.
+- **Foliage Season**: what a ray meets has the season's leaves, without the snow on them. `host_outdoors.glsl` holds them and the puddle field for map.frag and the rays.
+- Not done: a pane of glass has no normal map in the game and stays flat; the skater's and the board's own shiny parts keep the live cube.
+- **Joined with sections 9 and 10** (2026-12-31): the surface is found by the 2 x 2's shared search (`Under`), then `surface_of` reads its corners and its maps; a ray that meets nothing shows the sky.
+  In the picture a distance below 0 is the water on wet ground (it was a rough surface for a day): a shiny surface under water shows what the water does.

@@ -25,7 +25,8 @@
 //                                  the skater's record (record, truck, wheel, custom, stance, style, animation_style,
 //                                  posture, gestures) and the host settings that change physics (v10_bounce_pop,
 //                                  speed_wobble_strength, speed_wobble_start). Floats as hex words. mod_options <key,key|-> (since
-//                                  2026-12-22): the Mods > Other switches that were on (mod_options.hpp)
+//                                  2026-12-22): the Mods > Other switches that were on (mod_options.hpp). scoring 2 (since
+//                                  2026-12-30): a revert counts as it ends; no line: on every tick of it
 //   profile <n>                    then n lines "| <text>": the skater's profile text (may be 0)
 //   ticks
 //   t <buttons hex> <lt> <rt> <lx> <ly> <rx> <ry> <subtype 0|1> <push> <steer> <brake> <camera> <hash hex>
@@ -50,7 +51,8 @@
 // party_start, party_ready skip|a, party_ready_1up 0|1, party_skip_nis, party_reset, party_restart_challenge, party_end_challenge, party_choice <n>;
 // the score feed's rules score_rules <manuals 0|1> <multiplier 0|1>, the spot spot <mode>|<challenge>|<kind>|<title>|<revert> or -;
 // and the HUD the run showed, hud_dpo / hud_board / hud_timer / hud_central / hud_modified / hud_team / hud_count / hud_letters / hud_banner / hud_hom /
-// hud_trickhide / hud_fade / hud_trick (tools/deck_viewer/demo_hud.hpp); see Note), and the ticks in binary,
+// hud_trickhide / hud_fade / hud_trick (tools/deck_viewer/demo_hud.hpp); since 2027-01-01 beat <ms> <ms> [1], about one a second
+// (History::frame_time); see Note), and the ticks in binary,
 // packed with LZMS (Windows' Compression API):
 //   data lzms <raw bytes> <packed bytes>, a newline, the packed bytes, a newline
 //   track lzms <raw bytes> <packed bytes> ...   (optional) the clip's presentation track (replay_track.hpp)
@@ -148,6 +150,21 @@ struct File {
     int version = format_version;    // the file's format (1: text ticks, every row with its camera basis)
     std::vector<std::uint8_t> sound; // v2: what the clip sounded like (main.cpp demo_sound_bytes), empty when the file has none
 };
+
+// ==== older demos ==== (user 2026-12-31: "if its on a older build say was on older build version x") the version that recorded a demo, for
+// the verdict of one that plays differently here: "an older version, V.0.3.4 (build 372339)"; "" when it was this build (`mine`).
+// Words only: it never makes a demo pass. A build's number is drawn at random, so the releases (GitHub's tags) are listed.
+// shortcut: a new release needs its line here; until then its demos say "another version (build N)".
+inline std::string other_version(const Header& header, std::string_view mine) {
+    static constexpr std::pair<std::string_view, std::string_view> releases[]{
+        {"547358", "v.0.1.9"}, {"619025", "v.0.2.0"}, {"323881", "v.0.2.1"}, {"234582", "v.0.2.2"}, {"307530", "v.0.2.3"}, {"645622", "v.0.2.5"}, {"875419", "v.0.2.7"},
+        {"245557", "V0.2.9"}, {"844859", "v.0.3.0"}, {"280748", "v.0.3.1"}, {"997639", "V.0.3.2"}, {"372339", "V.0.3.4"}, {"665924", "v.0.4.0"}, {"125727", "v.0.4.1"},
+        {"563566", "v.0.5.0"}, {"552564", "v.0.5.1"}, {"931377", "V.0.5.2"}, {"463451", "v.0.5.2"}, {"373976", "V.0.5.3"}, {"951463", "V.0.5.4"}, {"825969", "V.0.5.5"}};
+    if (header.build == mine) return {};
+    const std::string number = "build " + header.build;
+    for (const auto& [build, tag] : releases) if (header.build == build) return "an older version, " + std::string(tag) + " (" + number + ")";
+    return (header.setting("scoring") ? "another version (" : "an older version (") + number + ")"; // (every build since 2026-12-30 writes "set scoring")
+}
 
 // ==== demo start ==== (user 2026-12-24: "when rendering we start from the last teleport") the tick a render can begin from instead of the
 // map load: the last teleport with a "start" event (the game wiped what the run before it left behind) that has `start_settle` ticks to
@@ -509,6 +526,13 @@ inline File read(const std::filesystem::path& path, bool header_only = false) {
 inline std::string length_text(std::uint64_t ticks) {
     const std::uint64_t seconds = ticks / 60;
     return seconds >= 60 ? std::to_string(seconds / 60) + " min " + std::to_string(seconds % 60) + " s" : std::to_string(seconds) + " s";
+}
+
+inline constexpr std::uint64_t beat_every = 60; // ticks from one "beat" event to the next (History::record)
+// What the check says of a run besides its verdict ("": nothing).
+inline std::string run_text(const File& file) {
+    const auto* tas = file.header.setting("tas");
+    return tas && *tas == "1" ? "Tool-assisted (made with the TAS tools)" : "";
 }
 
 } // namespace skate3::replay::demo

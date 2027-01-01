@@ -38,12 +38,31 @@ public:
         taint_.reset();
         world_changes_.clear();
         clip_from_.reset();
+        last_tick_ms_.reset();
         on_ = true;
     }
     bool on() const { return on_; }
     const Header& header() const { return header_; }
     std::uint64_t ticks() const { return rows_.size(); }
-    void record(const Row& row) { rows_.push_back(row); }
+    // The time of the frame whose ticks come next: record() puts it into the "beat" events (demo_file.hpp).
+    void frame_time(std::chrono::steady_clock::time_point steady, std::chrono::system_clock::time_point system) {
+        const auto ms = [](auto t) { return static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(t.time_since_epoch()).count()); };
+        frame_ms_ = std::make_pair(ms(steady), ms(system));
+    }
+    // A beat every `beat_every` ticks. Past a frame with more than 120 ms since the last one with a tick (a pause, a menu, a load, or a PC too slow
+    // for the 8 ticks a frame runs at most) they start afresh: " 1".
+    void record(const Row& row) {
+        if (frame_ms_) {
+            const auto [steady, system] = *frame_ms_;
+            const bool fresh = !last_tick_ms_ || steady - *last_tick_ms_ > 120;
+            if (fresh || rows_.size() - beat_tick_ >= beat_every) {
+                beat_tick_ = rows_.size();
+                notes_.push_back({beat_tick_, "beat", std::to_string(steady) + ' ' + std::to_string(system) + (fresh ? " 1" : "")});
+            }
+            last_tick_ms_ = steady;
+        }
+        rows_.push_back(row);
+    }
     // The row of a tick (nullptr past the end): the controller cam shows a tick's inputs.
     const Row* row(std::uint64_t tick) const { return tick < rows_.size() ? &rows_[static_cast<std::size_t>(tick)] : nullptr; }
     void note(const Teleport& event) { events_.push_back(event); }
@@ -59,6 +78,7 @@ public:
     // A "set" line of the header changed during the run (the Realistic Mod's "realistic_changes": each change with its tick, so a
     // clip that crosses it plays back with it).
     void set_setting(std::string key, std::string value) { header_.set(std::move(key), std::move(value)); }
+    void set_owner(std::vector<std::uint8_t> owner) { header_.owner = std::move(owner); }
 
     // The first tick a re-run cannot repeat, and why; a later one changes nothing. True when this call set it.
     bool taint(std::uint64_t tick, std::string why) {
@@ -106,6 +126,7 @@ public:
         c.notes.reserve(notes_.size());
         for (std::size_t i = 0; i < notes_.size(); ++i) {
             const auto& n = notes_[i];
+            if (n.kind == "beat" && n.tick + beat_every < from) continue; // (the clip's own, and the one its first tick follows)
             if (n.tick < from && n.kind.starts_with("hud_")) {
                 const auto at = hud_from.find(n.kind);
                 if (at == hud_from.end() || i < at->second) continue;
@@ -174,9 +195,9 @@ public:
         return name;
     }
 
-    // A demo (Rename Demo, Save Demo) or `what` else (a video: Quick Export's Name Video) renamed as typed, its ending kept, never over
+    // A demo renamed as typed (Rename Demo, Save Demo), its ending kept, never over
     // another: the file it is now, and why it kept its name ("" = none).
-    static std::pair<std::filesystem::path, std::string> rename_clip(const std::filesystem::path& file, std::string_view typed, const std::string& what = "demo") {
+    static std::pair<std::filesystem::path, std::string> rename_clip(const std::filesystem::path& file, std::string_view typed) {
         std::string why;
         auto name = clean_name(typed, &why);
         if (!name) return {file, "Name not changed: " + why};
@@ -186,9 +207,9 @@ public:
         if (*name == stem) return {file, {}};
         const auto to = file.parent_path() / (*name + ending);
         std::error_code ec;
-        if (lower(*name) != lower(stem) && skate3::io::exists(to, ec)) return {file, "A " + what + " named " + *name + " already exists"}; // (only the case changed: the same file)
+        if (lower(*name) != lower(stem) && skate3::io::exists(to, ec)) return {file, "A demo named " + *name + " already exists"}; // (only the case changed: the same file)
         skate3::io::rename(file, to, ec);
-        if (ec) return {file, "The " + what + " could not be renamed"};
+        if (ec) return {file, "The demo could not be renamed"};
         return {to, {}};
     }
 
@@ -201,6 +222,9 @@ private:
     std::optional<std::pair<std::uint64_t, std::string>> taint_;
     std::vector<std::pair<std::uint64_t, std::vector<std::string>>> world_changes_; // in tick order
     std::optional<std::uint64_t> clip_from_;
+    std::optional<std::pair<std::int64_t, std::int64_t>> frame_ms_; // frame_time
+    std::optional<std::int64_t> last_tick_ms_;                      // the steady time of the last tick's frame
+    std::uint64_t beat_tick_ = 0;                                      // the last beat's tick
 };
 
 } // namespace skate3::replay::demo
